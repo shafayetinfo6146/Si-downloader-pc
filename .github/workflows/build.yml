@@ -1,0 +1,45 @@
+name: Build Windows installer
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install "yt-dlp[default]" pyinstaller
+      - run: pyinstaller --onefile --windowed --name SIDownloader --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
+      - name: Get ffmpeg and deno
+        shell: pwsh
+        run: |
+          mkdir bin
+          curl.exe -fL -o f.zip https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip
+          curl.exe -fL -o d.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
+          Expand-Archive f.zip f
+          Expand-Archive d.zip bin
+          Get-ChildItem f -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination bin
+      - name: Make installer
+        shell: pwsh
+        run: |
+          choco install innosetup --version=6.3.3 --allow-downgrade -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" setup.iss
+      - name: Test on Windows
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          pip install playwright pillow
+          python -m playwright install chromium
+          python test_pc.py
+      - name: Release
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(out/*.exe out/*.png)
+          [ -f out/report.txt ] || echo "Build failed before testing" > report.txt
+          notes=out/report.txt; [ -f $notes ] || notes=report.txt
+          gh release create build-${{ github.run_number }} "${files[@]}" --title "SI Downloader PC ${{ github.run_number }}" --notes-file $notes

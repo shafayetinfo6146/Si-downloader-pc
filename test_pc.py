@@ -1,0 +1,64 @@
+import functools, glob, os, socket, subprocess, sys, threading, time, traceback
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from playwright.sync_api import sync_playwright
+
+report = []
+def check(name, ok):
+    report.append(("✅ " if ok else "❌ ") + name)
+    if not ok:
+        raise SystemExit(1)
+
+def wait(fn, seconds):
+    for _ in range(seconds):
+        if fn():
+            return True
+        time.sleep(1)
+    return False
+
+def port_open():
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", 47615)) == 0
+
+os.makedirs("out", exist_ok=True)
+os.makedirs("site", exist_ok=True)
+app = None
+try:
+    subprocess.run(["out/SI-Downloader-Setup.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES"], check=True, timeout=300)
+    root = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "SI Downloader")
+    check("ইনস্টল হয়েছে", os.path.exists(os.path.join(root, "SIDownloader.exe")))
+    app = subprocess.Popen([os.path.join(root, "SIDownloader.exe")])
+    check("অ্যাপ চালু হয়েছে", wait(port_open, 60))
+    subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc=duration=3:size=640x360", "-pix_fmt", "yuv420p", "site/clip.mp4"], check=True)
+    open("site/index.html", "w").write('<title>sitest</title><video src="clip.mp4" width="640" controls></video>')
+    handler = functools.partial(SimpleHTTPRequestHandler, directory="site")
+    web = ThreadingHTTPServer(("127.0.0.1", 8000), handler)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    ext = os.path.join(root, "extension")
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context("profile", headless=False,
+            args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}"])
+        page = ctx.new_page()
+        page.goto("http://127.0.0.1:8000/")
+        button = page.get_by_text("SI Download")
+        button.wait_for(timeout=30000)
+        check("ব্রাউজারে এক্সটেনশনের বোতাম এসেছে", True)
+        button.click()
+        page.get_by_text("Added").wait_for(timeout=10000)
+        check("বোতাম থেকে অ্যাপে লিংক গেছে", True)
+        page.screenshot(path="out/browser.png")
+        target = os.path.join(os.path.expanduser("~"), "Downloads", "SI Downloader", "*.mp4")
+        check("ভিডিও নেমেছে", wait(lambda: glob.glob(target), 90))
+        ctx.close()
+    time.sleep(3)
+    from PIL import ImageGrab
+    ImageGrab.grab().save("out/app.png")
+except BaseException as e:
+    if not isinstance(e, SystemExit):
+        report.append("❌ " + (str(e).splitlines() or [type(e).__name__])[0][:200])
+        traceback.print_exc()
+    raise
+finally:
+    open("out/report.txt", "w", encoding="utf-8").write("\n\n".join(report) or "Test did not start")
+    if app:
+        app.kill()
