@@ -1,0 +1,450 @@
+"""The main window."""
+import json, os, subprocess, sys, threading, tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+import manager, vault
+
+COLUMNS = [("name", "File name", 300), ("q", "Q", 30), ("size", "Size", 80), ("status", "Status", 170),
+           ("eta", "Time left", 70), ("rate", "Transfer rate", 95), ("added", "Added", 95)]
+
+
+def size_text(n):
+    return "" if not n else f"{n / 1073741824:.2f} GB" if n >= 1073741824 else f"{n / 1048576:.1f} MB"
+
+
+def status_text(item):
+    if item["status"] == "Downloading":
+        return item["progress"]
+    if item["status"] == "Failed":
+        return "Failed: " + item["note"]
+    if item["status"] == "Duplicate":
+        return item["note"]
+    if item["status"] == "Done" and item["note"]:
+        return "Done " + item["note"]
+    return item["status"]
+
+
+def run(core):
+    data = os.path.dirname(core.HISTORY)
+    settings_file = os.path.join(data, "settings.json")
+    settings = {"dark": False, "limit": 0, "parallel": 1, "start_at": "", "shutdown": False, "folder": core.folder}
+    try:
+        with open(settings_file, encoding="utf-8") as f:
+            settings.update(json.load(f))
+    except (OSError, ValueError, TypeError):
+        pass
+    settings["shutdown"] = False  # never carried over to the next run
+
+    def save_settings():
+        os.makedirs(data, exist_ok=True)
+        with open(settings_file, "w", encoding="utf-8") as f:
+            json.dump(settings, f)
+
+    def apply_settings():
+        core.folder, core.speed[0] = settings["folder"], int(settings["limit"]) * 1024
+        downloads.parallel = int(settings["parallel"])
+
+    def start(key, item, cookies):
+        try:
+            at = core.start_time(settings["start_at"])
+        except ValueError:
+            at = None
+        os.makedirs(settings["folder"], exist_ok=True)
+        if at:
+            core.jobs.put(("update", key, None, "Scheduled " + settings["start_at"]))
+        if item["kind"] == "file":
+            work, args = core.file_worker, (key, item["url"], item["referer"], settings["folder"], at)
+        else:
+            work, args = core.worker, (key, item["url"], item["quality"], item["playlist"],
+                                       settings["folder"], item["lang"], cookies, at)
+        threading.Thread(target=work, args=args, daemon=True).start()
+
+    downloads = manager.Manager(os.path.join(data, "list.json"), start, core.cancelled.add)
+    apply_settings()
+
+    root = tk.Tk()
+    root.title("SI Downloader")
+    root.geometry("1100x560")
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    view = ["All downloads"]
+
+    def paint():
+        bg, fg, field = ("#1e1e2e", "#eeeeee", "#2b2b3c") if settings["dark"] else ("#f4f4f7", "#111111", "#ffffff")
+        root.configure(bg=bg)
+        style.configure(".", background=bg, foreground=fg, fieldbackground=field)
+        style.configure("Treeview", background=field, foreground=fg, fieldbackground=field, rowheight=24)
+        style.configure("Treeview.Heading", background=bg, foreground=fg)
+        style.configure("TButton", background=field, padding=(8, 6))
+        style.map("Treeview", background=[("selected", "#6d28d9")], foreground=[("selected", "#ffffff")])
+        style.map("TButton", background=[("active", "#6d28d9")], foreground=[("active", "#ffffff")])
+        style.map("TCombobox", fieldbackground=[("readonly", field)])
+
+    def selected():
+        return list(table.selection())
+
+    def add_dialog():
+        win = tk.Toplevel(root)
+        win.title("Add URL")
+        win.transient(root)
+        ttk.Label(win, text="Address").grid(row=0, column=0, padx=8, pady=8, sticky="w")
+        link = ttk.Entry(win, width=60)
+        link.grid(row=0, column=1, columnspan=3, padx=8, pady=8, sticky="we")
+        try:
+            clip = str(root.clipboard_get()).strip()
+            if clip.startswith(("http://", "https://")):
+                link.insert(0, clip)
+        except tk.TclError:
+            pass
+        ttk.Label(win, text="Video quality").grid(row=1, column=0, padx=8, sticky="w")
+        quality = ttk.Combobox(win, values=core.QUALITY, state="readonly", width=8)
+        quality.set("1080")
+        quality.grid(row=1, column=1, sticky="w", padx=8)
+        ttk.Label(win, text="Audio language").grid(row=1, column=2, sticky="e")
+        lang = ttk.Combobox(win, values=core.LANGS, state="readonly", width=6)
+        lang.grid(row=1, column=3, sticky="w", padx=8)
+        playlist = tk.BooleanVar()
+        ttk.Checkbutton(win, text="Whole playlist", variable=playlist).grid(row=2, column=1, sticky="w", padx=8)
+
+        def accept(later):
+            url = str(link.get()).strip()
+            if not url.startswith(("http://", "https://")):
+                messagebox.showwarning("SI Downloader", "The address must start with http:// or https://", parent=win)
+                return
+            if core.FILE_LINK.search(url):
+                downloads.add(url, "file", later)
+            else:
+                downloads.add(url, "video", later, quality=str(quality.get()),
+                              playlist=bool(playlist.get()), lang=str(lang.get()))
+            win.destroy()
+            refresh()
+
+        buttons = ttk.Frame(win, padding=8)
+        buttons.grid(row=3, column=0, columnspan=4, sticky="e")
+        for text, later in [("Download now", False), ("Download later", True)]:
+            ttk.Button(buttons, text=text, command=lambda later=later: accept(later)).pack(side="left", padx=4)
+        ttk.Button(buttons, text="Cancel", command=win.destroy).pack(side="left", padx=4)
+        link.focus_set()
+
+    def resume():
+        for key in selected():
+            downloads.start(key)
+        refresh()
+
+    def stop():
+        for key in selected():
+            downloads.stop(key)
+        refresh()
+
+    def stop_all():
+        downloads.stop_all()
+        refresh()
+
+    def remove():
+        keys = selected()
+        if keys and messagebox.askyesno("SI Downloader", f"Remove {len(keys)} from the list? Files stay on the PC."):
+            for key in keys:
+                downloads.remove(key)
+            refresh()
+
+    def remove_finished():
+        for item in list(downloads.items):
+            if item["status"] in ("Done", "Duplicate"):
+                downloads.remove(item["id"])
+        refresh()
+
+    def start_queue():
+        for item in downloads.items:
+            if item["queued"] and item["status"] in ("Stopped", "Failed"):
+                item["status"] = "Queued"
+        downloads.queue_on = True
+
+    def stop_queue():
+        downloads.queue_on = False
+        for item in list(downloads.items):
+            if item["queued"] and item["run"]:
+                downloads.stop(item["id"])
+                downloads.enqueue(item["id"])
+        refresh()
+
+    def queue_selected(on):
+        for key in selected():
+            downloads.enqueue(key, on)
+        refresh()
+
+    def move(step):
+        for key in (selected() if step < 0 else reversed(selected())):
+            downloads.move(key, step)
+        refresh()
+
+    def path_of(key):
+        item = downloads.get(key)
+        return item["path"] if item and os.path.exists(item["path"]) else ""
+
+    def play(_=None):
+        for key in selected():
+            if path_of(key) and hasattr(os, "startfile"):
+                os.startfile(path_of(key))
+
+    def show_folder():
+        os.makedirs(settings["folder"], exist_ok=True)
+        if hasattr(os, "startfile"):
+            os.startfile(settings["folder"])
+
+    def copy_address():
+        root.clipboard_clear()
+        root.clipboard_append("\n".join(downloads.get(k)["url"] for k in selected()))
+
+    def add_extension():
+        root.clipboard_clear()
+        root.clipboard_append(core.EXT_DIR)
+        if hasattr(os, "startfile"):
+            os.startfile(os.path.join(core.HERE, "help.html"))
+
+    def options():
+        win = tk.Toplevel(root)
+        win.title("Options")
+        win.transient(root)
+        entries = {}
+        for row, (key, label) in enumerate([("folder", "Save to"), ("limit", "Speed limit KB/s (0 = none)"),
+                                            ("parallel", "Queue: files at once (1-8)"),
+                                            ("start_at", "Start new downloads at HH:MM (empty = now)")]):
+            ttk.Label(win, text=label).grid(row=row, column=0, padx=8, pady=4, sticky="w")
+            entries[key] = ttk.Entry(win, width=45)
+            entries[key].insert(0, str(settings[key]))
+            entries[key].grid(row=row, column=1, padx=8, pady=4)
+
+        def browse():
+            chosen = filedialog.askdirectory(initialdir=settings["folder"], parent=win)
+            if chosen:
+                entries["folder"].delete(0, "end")
+                entries["folder"].insert(0, chosen)
+
+        ttk.Button(win, text="Browse", command=browse).grid(row=0, column=2, padx=4)
+        shut = tk.BooleanVar(value=settings["shutdown"])
+        dark = tk.BooleanVar(value=settings["dark"])
+        ttk.Checkbutton(win, text="Shut down the PC when finished", variable=shut).grid(row=4, column=1, sticky="w")
+        ttk.Checkbutton(win, text="Dark mode", variable=dark).grid(row=5, column=1, sticky="w")
+
+        def ok():
+            limit, parallel = str(entries["limit"].get()).strip(), str(entries["parallel"].get()).strip()
+            at = str(entries["start_at"].get()).strip()
+            try:
+                core.start_time(at)
+                if not (limit.isdigit() and parallel.isdigit() and 1 <= int(parallel) <= 8):
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning("Options", "Check the numbers and the time (like 23:30)", parent=win)
+                return
+            settings.update(folder=str(entries["folder"].get()).strip() or settings["folder"], limit=int(limit),
+                            parallel=int(parallel), start_at=at, shutdown=bool(shut.get()), dark=bool(dark.get()))
+            apply_settings()
+            save_settings()
+            paint()
+            win.destroy()
+
+        ttk.Button(win, text="OK", command=ok).grid(row=6, column=1, sticky="e", padx=8, pady=8)
+
+    def ask_password():
+        new = not vault.exists()
+        pw = simpledialog.askstring("Vault", "New password (if forgotten, files are lost):" if new
+                                    else "Vault password:", show="*", parent=root)
+        if not pw:
+            return None
+        if new and pw != simpledialog.askstring("Vault", "Type it again:", show="*", parent=root):
+            messagebox.showerror("Vault", "Passwords do not match")
+            return None
+        if not vault.unlock(pw):
+            messagebox.showerror("Vault", "Wrong password")
+            return None
+        return pw
+
+    def in_background(work, done):
+        result = []
+
+        def job():
+            try:
+                result.append((work(), None))
+            except Exception as e:
+                result.append((None, str(e) or type(e).__name__))
+
+        def check():
+            if not result:
+                root.after(300, check)
+            elif result[0][1]:
+                messagebox.showerror("Vault", result[0][1])
+            else:
+                done(result[0][0])
+
+        threading.Thread(target=job, daemon=True).start()
+        check()
+
+    def lock_files():
+        keys = [k for k in selected() if path_of(k)]
+        if not keys:
+            messagebox.showinfo("Vault", "Select finished downloads first")
+            return
+        pw = ask_password()
+        if not pw:
+            return
+        for key in keys:
+            old = path_of(key)
+
+            def locked(new, key=key, old=old):
+                core.moved(old, new)
+                downloads.get(key).update(status="In vault", path="")
+                downloads.save()
+
+            in_background(lambda old=old: vault.add(old, pw), locked)
+
+    def open_vault():
+        pw = ask_password()
+        if not pw:
+            return
+        win = tk.Toplevel(root)
+        win.title("Vault")
+        win.geometry("520x300")
+        names = tk.Listbox(win, selectmode="extended")
+        names.pack(fill="both", expand=True, padx=8, pady=8)
+        paths = []
+        for path in vault.files():
+            try:
+                names.insert("end", vault.name_of(path, pw))
+                paths.append(path)
+            except Exception:
+                pass
+
+        def take_out():
+            for i in reversed(names.curselection()):
+                path = paths.pop(i)
+                names.delete(i)
+                in_background(lambda path=path: vault.restore(path, pw, settings["folder"]),
+                              lambda out, path=path: core.moved(path, out))
+
+        ttk.Button(win, text="Move back to downloads", command=take_out).pack(pady=(0, 8))
+
+    def about():
+        messagebox.showinfo("SI Downloader", "SI Downloader\n© 2026 shafayetinfo6146")
+
+    bar = tk.Menu(root)
+    for title, entries in [
+        ("Tasks", [("Add URL", add_dialog), ("Open folder", show_folder), ("Quit", root.destroy)]),
+        ("File", [("Open", play), ("Resume", resume), ("Stop", stop), ("Remove", remove),
+                  ("Move to vault", lock_files)]),
+        ("Downloads", [("Stop all", stop_all), ("Start queue", start_queue), ("Stop queue", stop_queue),
+                       ("Remove finished", remove_finished), ("Vault", open_vault), ("Options", options)]),
+        ("Help", [("Add to browser", add_extension), ("About", about)]),
+    ]:
+        menu = tk.Menu(bar, tearoff=0)
+        for text, command in entries:
+            menu.add_command(label=text, command=command)
+        bar.add_cascade(label=title, menu=menu)
+    root.configure(menu=bar)
+
+    tools = ttk.Frame(root, padding=6)
+    tools.pack(fill="x")
+    for text, command in [("➕ Add URL", add_dialog), ("▶ Resume", resume), ("■ Stop", stop),
+                          ("⏹ Stop all", stop_all), ("✖ Delete", remove), ("🧹 Delete finished", remove_finished),
+                          ("⚙ Options", options), ("⏵ Start queue", start_queue), ("⏸ Stop queue", stop_queue),
+                          ("🔒 Vault", open_vault)]:
+        ttk.Button(tools, text=text, command=command).pack(side="left", padx=2)
+
+    body = ttk.Frame(root)
+    body.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+    side = ttk.Treeview(body, show="tree", selectmode="browse")
+    side.column("#0", width=170, stretch=False)
+    side.pack(side="left", fill="y")
+    for name in manager.FILTERS:
+        side.insert("", "end", iid=name, text=name)
+    side.selection_set("All downloads")
+    table = ttk.Treeview(body, columns=[c[0] for c in COLUMNS], show="headings", selectmode="extended")
+    for key, title, width in COLUMNS:
+        table.heading(key, text=title)
+        table.column(key, width=width, stretch=key == "name")
+    scroll = ttk.Scrollbar(body, command=table.yview)
+    table.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
+    table.pack(side="left", fill="both", expand=True, padx=(6, 0))
+    status = ttk.Label(root, padding=(8, 2))
+    status.pack(fill="x")
+
+    def refresh():
+        shown = [i for i in downloads.items if manager.matches(i, view[0])]
+        ids = [i["id"] for i in shown]
+        for row in table.get_children():
+            if row not in ids:
+                table.delete(row)
+        for n, item in enumerate(shown):
+            values = (item["name"] or item["url"], "●" if item["queued"] else "", size_text(item["size"]),
+                      status_text(item), item["eta"], item["rate"], item["added"])
+            if table.exists(item["id"]):
+                table.item(item["id"], values=values)
+            else:
+                table.insert("", "end", iid=item["id"], values=values)
+            table.move(item["id"], "", n)
+        status.configure(text=f"{len(shown)} downloads" + ("   Queue running" if downloads.queue_on else ""))
+
+    def choose_view(_=None):
+        picked = side.selection()
+        if picked:
+            view[0] = picked[0]
+            refresh()
+
+    side.bind("<<TreeviewSelect>>", choose_view)
+    table.bind("<Double-1>", play)
+
+    context = tk.Menu(root, tearoff=0)
+    for text, command in [("Open", play), ("Open folder", show_folder), ("Resume", resume), ("Stop", stop),
+                          ("Add to queue", lambda: queue_selected(True)),
+                          ("Remove from queue", lambda: queue_selected(False)),
+                          ("Move up", lambda: move(-1)), ("Move down", lambda: move(1)),
+                          ("Copy address", copy_address), ("Move to vault", lock_files), ("Delete", remove)]:
+        context.add_command(label=text, command=command)
+
+    def popup(event):
+        row = table.identify_row(event.y)
+        if row:
+            if row not in table.selection():
+                table.selection_set(row)
+            context.tk_popup(event.x_root, event.y_root)
+
+    table.bind("<Button-3>", popup)
+
+    worked = [False]
+
+    def poll():
+        while not core.jobs.empty():
+            job = core.jobs.get()
+            if job[0] == "add":
+                url, quality, playlist, lang, cookies = (*job[1:], None, None)[:5]
+                downloads.add(url, "video", cookies=cookies, quality=quality, playlist=playlist, lang=lang or "")
+            elif job[0] == "addfile":
+                downloads.add(job[1], "file", referer=job[2])
+            elif job[0] == "file":
+                downloads.finished_file(*job[1:])
+            elif job[0] == "meta":
+                downloads.meta(*job[1:])
+            else:
+                downloads.update(*job[1:])
+        downloads.tick()
+        refresh()
+        if downloads.busy():
+            worked[0] = True
+        elif worked[0] and not downloads.queue_on:
+            worked[0] = False
+            if settings["shutdown"] and sys.platform == "win32":
+                subprocess.Popen(["shutdown", "/s", "/t", "60"])
+                if messagebox.askyesno("SI Downloader", "PC shuts down in 60 seconds. Cancel it?"):
+                    subprocess.Popen(["shutdown", "/a"])
+        root.after(400, poll)
+
+    def quit_app():
+        downloads.save()
+        root.destroy()
+
+    paint()
+    root.protocol("WM_DELETE_WINDOW", root.iconify)  # keep running for the extension
+    if "--hidden" in sys.argv:
+        root.iconify()
+    poll()
+    root.mainloop()
+    downloads.save()

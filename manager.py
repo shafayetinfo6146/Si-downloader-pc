@@ -1,0 +1,181 @@
+"""The download list, its categories and the main queue (no GUI code here)."""
+import json, os, re, time
+
+CATEGORIES = {
+    "Video": "mp4 mkv webm mov avi flv m4v ts",
+    "Music": "mp3 m4a wav flac ogg opus aac",
+    "Programs": "exe msi apk msix appx deb dmg",
+    "Compressed": "zip rar 7z tar gz bz2 xz iso",
+    "Documents": "pdf doc docx xls xlsx ppt pptx txt epub csv",
+}
+FILTERS = ["All downloads", *CATEGORIES, "Other", "Unfinished", "Finished", "Main queue"]
+ACTIVE = ("Waiting", "Scheduled", "Downloading")
+
+
+def category(item):
+    name = item.get("name") or item["url"].split("?")[0]
+    ext = os.path.splitext(name)[1].lower().lstrip(".")
+    for label, exts in CATEGORIES.items():
+        if ext in exts.split():
+            return label
+    if item["kind"] == "video":
+        return "Music" if item.get("quality") == "MP3" else "Video"
+    return "Other"
+
+
+def matches(item, view):
+    if view == "All downloads":
+        return True
+    if view == "Unfinished":
+        return item["status"] not in ("Done", "In vault", "Duplicate")
+    if view == "Finished":
+        return item["status"] in ("Done", "In vault")
+    if view == "Main queue":
+        return item["queued"]
+    return category(item) == view
+
+
+class Manager:
+    def __init__(self, store, start, stop):
+        """start(run, item, cookies) begins a download, stop(run) cancels it."""
+        self.store, self._start, self._stop = store, start, stop
+        self.items, self.runs, self.cookies = [], {}, {}
+        self.queue_on, self.parallel, self.count = False, 1, 0
+        try:
+            with open(store, encoding="utf-8") as f:
+                self.items = json.load(f)
+        except (OSError, ValueError):
+            pass
+        for item in self.items:
+            item["run"], item["rate"], item["eta"] = None, "", ""
+            if item["status"] in ACTIVE:  # the app was closed while it ran
+                item["status"] = "Stopped"
+
+    def save(self):
+        os.makedirs(os.path.dirname(self.store), exist_ok=True)
+        with open(self.store + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(self.items, f)
+        os.replace(self.store + ".tmp", self.store)
+
+    def get(self, key):
+        return next((i for i in self.items if i["id"] == key), None)
+
+    def add(self, url, kind="video", later=False, cookies=None, **extra):
+        self.count += 1
+        item = {"id": f"{time.time_ns()}-{self.count}", "url": url, "kind": kind, "name": "", "path": "",
+                "status": "Queued" if later else "Waiting", "queued": later, "size": 0, "progress": "",
+                "rate": "", "eta": "", "note": "", "run": None, "added": time.strftime("%d %b %H:%M"),
+                "quality": "1080", "playlist": False, "lang": "", "referer": "", **extra}
+        self.items.append(item)
+        if cookies:
+            self.cookies[item["id"]] = cookies  # kept in memory only, never saved
+        if not later:
+            self.start(item["id"])
+        self.save()
+        return item
+
+    def start(self, key):
+        item = self.get(key)
+        if not item or item["run"] or item["status"] in ("Done", "In vault"):
+            return
+        self.count += 1
+        item["run"] = run = f"{key}#{self.count}"  # a fresh key, so an old cancel cannot hit it
+        item.update(status="Waiting", note="")
+        self.runs[run] = item
+        self._start(run, item, self.cookies.get(key))
+
+    def stop(self, key):
+        item = self.get(key)
+        if not item:
+            return
+        if item["run"]:
+            self._stop(item["run"])
+            self.runs.pop(item["run"], None)
+            item["run"] = None
+        if item["status"] in (*ACTIVE, "Queued"):
+            item.update(status="Stopped", rate="", eta="")
+        self.save()
+
+    def stop_all(self):
+        self.queue_on = False
+        for item in self.items:
+            if item["status"] in ACTIVE:
+                self.stop(item["id"])
+
+    def remove(self, key):
+        self.stop(key)
+        self.items = [i for i in self.items if i["id"] != key]
+        self.cookies.pop(key, None)
+        self.save()
+
+    def enqueue(self, key, on=True):
+        item = self.get(key)
+        if item and item["status"] not in ("Done", "In vault"):
+            item["queued"] = on
+            if on and not item["run"]:
+                item["status"] = "Queued"
+            elif not on and item["status"] == "Queued":
+                item["status"] = "Stopped"
+            self.save()
+
+    def move(self, key, step):
+        i = next((n for n, x in enumerate(self.items) if x["id"] == key), None)
+        if i is not None and 0 <= i + step < len(self.items):
+            self.items[i], self.items[i + step] = self.items[i + step], self.items[i]
+            self.save()
+
+    def tick(self):
+        """Starts the next queued downloads while the queue is on."""
+        if not self.queue_on:
+            return
+        running = sum(1 for i in self.items if i["queued"] and i["run"])
+        for item in self.items:
+            if running >= self.parallel:
+                return
+            if item["queued"] and not item["run"] and item["status"] == "Queued":
+                self.start(item["id"])
+                running += 1
+        if not running:
+            self.queue_on = False
+
+    def meta(self, run, size, eta):
+        item = self.runs.get(run)
+        if item:
+            item["size"] = size or item["size"]
+            item["eta"] = f"{int(eta) // 60}:{int(eta) % 60:02d}" if eta else ""
+
+    def finished_file(self, run, path):
+        item = self.runs.get(run)
+        if item:
+            item.update(path=path, name=os.path.basename(path))
+            if os.path.exists(path):
+                item["size"] = os.path.getsize(path)
+
+    def update(self, run, name, state):
+        item = self.runs.get(run)
+        if not item:  # a stopped or removed download reporting late
+            return
+        if name and not item["path"]:
+            item["name"] = name
+        if state.startswith("Done"):
+            item.update(status="Done", note=state[5:], progress="100%", queued=False)
+        elif state.startswith("ডুপ্লিকেট"):
+            item.update(status="Duplicate", note=state, queued=False)
+        elif state.startswith("Failed"):
+            item.update(status="Failed", note=state[8:], queued=False)
+        elif state == "Cancelled":
+            item["status"] = "Stopped"
+        elif state.startswith("Scheduled"):
+            item.update(status="Scheduled", note=state)
+            return
+        else:
+            item["status"] = "Downloading"
+            parts = re.split(r"\s{2,}", state)
+            item["progress"], item["rate"] = parts[0], parts[1] if len(parts) > 1 else ""
+            return
+        item.update(rate="", eta="", run=None)
+        self.runs.pop(run)
+        self.save()
+
+    def busy(self):
+        return any(i["status"] in ACTIVE for i in self.items)
