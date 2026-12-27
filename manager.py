@@ -41,6 +41,7 @@ class Manager:
         self.store, self._start, self._stop = store, start, stop
         self.items, self.runs, self.cookies = [], {}, {}
         self.queue_on, self.parallel, self.count = False, 1, 0
+        self.ran = self.completed = False  # did this queue run download, and end by itself
         try:
             with open(store, encoding="utf-8") as f:
                 self.items = json.load(f)
@@ -97,7 +98,7 @@ class Manager:
         self.save()
 
     def stop_all(self):
-        self.queue_on = False
+        self.queue_on = self.ran = self.completed = False
         for item in self.items:
             if item["status"] in ACTIVE:
                 self.stop(item["id"])
@@ -134,9 +135,11 @@ class Manager:
                 return
             if item["queued"] and not item["run"] and item["status"] == "Queued":
                 self.start(item["id"])
+                self.ran = True
                 running += 1
         if not running:
             self.queue_on = False
+            self.completed, self.ran = self.ran, False
 
     def meta(self, run, size, eta):
         item = self.runs.get(run)

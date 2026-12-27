@@ -1,7 +1,7 @@
 """The main window."""
-import json, os, subprocess, sys, threading, tkinter as tk
+import datetime, json, os, sys, threading, tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
-import manager, vault
+import engine, manager, schedule, vault
 
 COLUMNS = [("name", "File name", 300), ("q", "Q", 30), ("size", "Size", 80), ("status", "Status", 170),
            ("eta", "Time left", 70), ("rate", "Transfer rate", 95), ("added", "Added", 95)]
@@ -26,13 +26,14 @@ def status_text(item):
 def run(core):
     data = os.path.dirname(core.HISTORY)
     settings_file = os.path.join(data, "settings.json")
-    settings = {"dark": False, "limit": 0, "parallel": 1, "start_at": "", "shutdown": False, "folder": core.folder}
+    settings = {"dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
+                "connections": 8, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
     try:
         with open(settings_file, encoding="utf-8") as f:
             settings.update(json.load(f))
     except (OSError, ValueError, TypeError):
         pass
-    settings["shutdown"] = False  # never carried over to the next run
+    settings["schedule"] = {**schedule.DEFAULT, **settings["schedule"]}
 
     def save_settings():
         os.makedirs(data, exist_ok=True)
@@ -42,20 +43,15 @@ def run(core):
     def apply_settings():
         core.folder, core.speed[0] = settings["folder"], int(settings["limit"]) * 1024
         downloads.parallel = int(settings["parallel"])
+        engine.PARTS = int(settings["connections"])
 
     def start(key, item, cookies):
-        try:
-            at = core.start_time(settings["start_at"])
-        except ValueError:
-            at = None
         os.makedirs(settings["folder"], exist_ok=True)
-        if at:
-            core.jobs.put(("update", key, None, "Scheduled " + settings["start_at"]))
         if item["kind"] == "file":
-            work, args = core.file_worker, (key, item["url"], item["referer"], settings["folder"], at)
+            work, args = core.file_worker, (key, item["url"], item["referer"], settings["folder"])
         else:
             work, args = core.worker, (key, item["url"], item["quality"], item["playlist"],
-                                       settings["folder"], item["lang"], cookies, at)
+                                       settings["folder"], item["lang"], cookies)
         threading.Thread(target=work, args=args, daemon=True).start()
 
     downloads = manager.Manager(os.path.join(data, "list.json"), start, core.cancelled.add)
@@ -97,7 +93,7 @@ def run(core):
             pass
         ttk.Label(win, text="Video quality").grid(row=1, column=0, padx=8, sticky="w")
         quality = ttk.Combobox(win, values=core.QUALITY, state="readonly", width=8)
-        quality.set("1080")
+        quality.set(settings["quality"])
         quality.grid(row=1, column=1, sticky="w", padx=8)
         ttk.Label(win, text="Audio language").grid(row=1, column=2, sticky="e")
         lang = ttk.Combobox(win, values=core.LANGS, state="readonly", width=6)
@@ -156,10 +152,10 @@ def run(core):
         for item in downloads.items:
             if item["queued"] and item["status"] in ("Stopped", "Failed"):
                 item["status"] = "Queued"
-        downloads.queue_on = True
+        downloads.queue_on, downloads.ran, downloads.completed = True, False, False
 
     def stop_queue():
-        downloads.queue_on = False
+        downloads.queue_on = downloads.ran = downloads.completed = False
         for item in list(downloads.items):
             if item["queued"] and item["run"]:
                 downloads.stop(item["id"])
@@ -206,8 +202,8 @@ def run(core):
         win.transient(root)
         entries = {}
         for row, (key, label) in enumerate([("folder", "Save to"), ("limit", "Speed limit KB/s (0 = none)"),
-                                            ("parallel", "Queue: files at once (1-8)"),
-                                            ("start_at", "Start new downloads at HH:MM (empty = now)")]):
+                                            ("connections", "Connections per file (1-16)"),
+                                            ("parallel", "Queue: files at once (1-8)")]):
             ttk.Label(win, text=label).grid(row=row, column=0, padx=8, pady=4, sticky="w")
             entries[key] = ttk.Entry(win, width=45)
             entries[key].insert(0, str(settings[key]))
@@ -220,29 +216,110 @@ def run(core):
                 entries["folder"].insert(0, chosen)
 
         ttk.Button(win, text="Browse", command=browse).grid(row=0, column=2, padx=4)
-        shut = tk.BooleanVar(value=settings["shutdown"])
+        ttk.Label(win, text="Default video quality").grid(row=4, column=0, padx=8, sticky="w")
+        quality = ttk.Combobox(win, values=core.QUALITY, state="readonly", width=8)
+        quality.set(settings["quality"])
+        quality.grid(row=4, column=1, padx=8, sticky="w")
+        boot = tk.BooleanVar(value=schedule.autostart())
         dark = tk.BooleanVar(value=settings["dark"])
-        ttk.Checkbutton(win, text="Shut down the PC when finished", variable=shut).grid(row=4, column=1, sticky="w")
-        ttk.Checkbutton(win, text="Dark mode", variable=dark).grid(row=5, column=1, sticky="w")
+        ttk.Checkbutton(win, text="Start with Windows", variable=boot).grid(row=5, column=1, sticky="w")
+        ttk.Checkbutton(win, text="Dark mode", variable=dark).grid(row=6, column=1, sticky="w")
 
         def ok():
-            limit, parallel = str(entries["limit"].get()).strip(), str(entries["parallel"].get()).strip()
-            at = str(entries["start_at"].get()).strip()
-            try:
-                core.start_time(at)
-                if not (limit.isdigit() and parallel.isdigit() and 1 <= int(parallel) <= 8):
-                    raise ValueError
-            except ValueError:
-                messagebox.showwarning("Options", "Check the numbers and the time (like 23:30)", parent=win)
+            numbers = {k: str(entries[k].get()).strip() for k in ("limit", "connections", "parallel")}
+            if not (all(v.isdigit() for v in numbers.values()) and 1 <= int(numbers["connections"]) <= 16
+                    and 1 <= int(numbers["parallel"]) <= 8):
+                messagebox.showwarning("Options", "Check the numbers", parent=win)
                 return
-            settings.update(folder=str(entries["folder"].get()).strip() or settings["folder"], limit=int(limit),
-                            parallel=int(parallel), start_at=at, shutdown=bool(shut.get()), dark=bool(dark.get()))
+            settings.update({k: int(v) for k, v in numbers.items()})
+            settings.update(folder=str(entries["folder"].get()).strip() or settings["folder"],
+                            quality=str(quality.get()), dark=bool(dark.get()))
+            schedule.autostart(f'"{sys.executable}" --hidden', bool(boot.get()))
             apply_settings()
             save_settings()
             paint()
             win.destroy()
 
-        ttk.Button(win, text="OK", command=ok).grid(row=6, column=1, sticky="e", padx=8, pady=8)
+        ttk.Button(win, text="OK", command=ok).grid(row=7, column=1, sticky="e", padx=8, pady=8)
+
+    def scheduler():
+        s = settings["schedule"]
+        win = tk.Toplevel(root)
+        win.title("Scheduler (main queue)")
+        win.transient(root)
+        on = tk.BooleanVar(value=s["on"])
+        repeat = tk.StringVar(value=s["repeat"])
+        ttk.Checkbutton(win, text="Use the schedule", variable=on).grid(row=0, column=0, columnspan=2, padx=8, pady=6, sticky="w")
+        entries = {}
+        for row, (key, label) in enumerate([("start", "Start download at (HH:MM)"),
+                                            ("stop", "Stop download at (empty = never)"),
+                                            ("date", "Date for Once (YYYY-MM-DD)")], 1):
+            ttk.Label(win, text=label).grid(row=row, column=0, padx=8, pady=3, sticky="w")
+            entries[key] = ttk.Entry(win, width=14)
+            entries[key].insert(0, s[key] or (datetime.date.today().isoformat() if key == "date" else ""))
+            entries[key].grid(row=row, column=1, padx=8, sticky="w")
+        how = ttk.Frame(win, padding=8)
+        how.grid(row=4, column=0, columnspan=2, sticky="w")
+        ttk.Radiobutton(how, text="Daily on:", variable=repeat, value="daily").pack(side="left")
+        days = []
+        for n, name in enumerate("Mon Tue Wed Thu Fri Sat Sun".split()):
+            days.append(tk.BooleanVar(value=n in s["days"]))
+            ttk.Checkbutton(how, text=name, variable=days[n]).pack(side="left")
+        ttk.Radiobutton(how, text="Once", variable=repeat, value="once").pack(side="left", padx=8)
+        ttk.Label(win, text="When the queue finishes").grid(row=5, column=0, padx=8, sticky="w")
+        after = ttk.Combobox(win, values=schedule.AFTER, state="readonly", width=12)
+        after.set(s["after"])
+        after.grid(row=5, column=1, padx=8, sticky="w")
+
+        def apply():
+            new = {**schedule.DEFAULT, "on": bool(on.get()), "repeat": str(repeat.get()), "after": str(after.get()),
+                   "days": [n for n, v in enumerate(days) if v.get()], "fired": {},
+                   **{k: str(e.get()).strip() for k, e in entries.items()}}
+            try:
+                schedule.check(new)
+            except ValueError:
+                messagebox.showwarning("Scheduler", "Check the times, the date and the days", parent=win)
+                return
+            settings["schedule"] = new
+            save_settings()
+            win.destroy()
+
+        ttk.Button(win, text="Apply", command=apply).grid(row=6, column=1, sticky="e", padx=8, pady=8)
+
+    def when_done():
+        action = settings["schedule"]["after"]
+        if action == "nothing":
+            return
+        win = tk.Toplevel(root)
+        win.title("Queue finished")
+        win.attributes("-topmost", True)
+        text = ttk.Label(win, padding=16)
+        text.pack()
+        left, stopped = [30], [False]
+
+        def cancel():
+            stopped[0] = True
+            win.destroy()
+
+        def count():
+            if stopped[0]:
+                return
+            if left[0] > 0 and not downloads.busy():
+                text.configure(text=f"{action.title()} in {left[0]} seconds")
+                left[0] -= 1
+                root.after(1000, count)
+                return
+            win.destroy()
+            if downloads.busy():  # something new started: leave the PC on
+                return
+            if action == "exit":
+                quit_app()
+            else:
+                schedule.power(action)
+
+        win.protocol("WM_DELETE_WINDOW", cancel)
+        ttk.Button(win, text="Cancel", command=cancel).pack(pady=8)
+        count()
 
     def ask_password():
         new = not vault.exists()
@@ -331,7 +408,7 @@ def run(core):
         ("File", [("Open", play), ("Resume", resume), ("Stop", stop), ("Remove", remove),
                   ("Move to vault", lock_files)]),
         ("Downloads", [("Stop all", stop_all), ("Start queue", start_queue), ("Stop queue", stop_queue),
-                       ("Remove finished", remove_finished), ("Vault", open_vault), ("Options", options)]),
+                       ("Remove finished", remove_finished), ("Vault", open_vault), ("Scheduler", scheduler), ("Options", options)]),
         ("Help", [("Add to browser", add_extension), ("About", about)]),
     ]:
         menu = tk.Menu(bar, tearoff=0)
@@ -344,7 +421,7 @@ def run(core):
     tools.pack(fill="x")
     for text, command in [("➕ Add URL", add_dialog), ("▶ Resume", resume), ("■ Stop", stop),
                           ("⏹ Stop all", stop_all), ("✖ Delete", remove), ("🧹 Delete finished", remove_finished),
-                          ("⚙ Options", options), ("⏵ Start queue", start_queue), ("⏸ Stop queue", stop_queue),
+                          ("⚙ Options", options), ("⏰ Scheduler", scheduler), ("⏵ Start queue", start_queue), ("⏸ Stop queue", stop_queue),
                           ("🔒 Vault", open_vault)]:
         ttk.Button(tools, text=text, command=command).pack(side="left", padx=2)
 
@@ -409,7 +486,7 @@ def run(core):
 
     table.bind("<Button-3>", popup)
 
-    worked = [False]
+    awake = [False]
 
     def poll():
         while not core.jobs.empty():
@@ -425,16 +502,18 @@ def run(core):
                 downloads.meta(*job[1:])
             else:
                 downloads.update(*job[1:])
+        action = schedule.due(settings["schedule"], datetime.datetime.now())
+        if action:
+            start_queue() if action == "start" else stop_queue()
+            save_settings()
         downloads.tick()
         refresh()
-        if downloads.busy():
-            worked[0] = True
-        elif worked[0] and not downloads.queue_on:
-            worked[0] = False
-            if settings["shutdown"] and sys.platform == "win32":
-                subprocess.Popen(["shutdown", "/s", "/t", "60"])
-                if messagebox.askyesno("SI Downloader", "PC shuts down in 60 seconds. Cancel it?"):
-                    subprocess.Popen(["shutdown", "/a"])
+        if downloads.busy() != awake[0]:
+            awake[0] = downloads.busy()
+            schedule.keep_awake(awake[0])
+        if downloads.completed and not downloads.busy():
+            downloads.completed = False
+            when_done()
         root.after(400, poll)
 
     def quit_app():
