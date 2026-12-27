@@ -1,21 +1,22 @@
-import datetime, json, os, queue, re, subprocess, sys, tempfile, threading, time
+import datetime, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import yt_dlp
-import engine, torrent
+import engine, paths, torrent, vault
+vault.DIR = paths.VAULT
 
-HERE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+HERE = paths.HERE
 os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")  # ffmpeg, deno
-PORT = 47615
+PORT = paths.PORT
 QUALITY = ["Best", "1080", "720", "480", "360", "240", "144", "MP3"]
 LANGS = ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"]  # "" = the video's own audio
-EXT_DIR = os.path.join(os.path.expanduser("~"), "SI Downloader Extension")
-HISTORY = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "SI Downloader", "history.json")
+EXT_DIR = paths.EXTENSION
+HISTORY = os.path.join(paths.DATA, "history.json")
 lock, active = threading.Lock(), set()
 speed = [0]  # bytes per second, 0 = no limit
 seeding = [0]  # minutes to keep sharing a finished torrent
 FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
 jobs, slots, cancelled = queue.Queue(), threading.Semaphore(8), set()
-folder = os.path.join(os.path.expanduser("~"), "Downloads", "SI Downloader")
+folder = paths.DOWNLOADS
 
 
 class Quiet:
@@ -83,10 +84,16 @@ def video_key(info, audio):
     return f"{'audio' if audio else 'video'} {site} {vid}"
 
 
+def still_there(path, target):
+    """A saved file still exists; a portable copy may have moved to another drive letter."""
+    return bool(path) and (os.path.exists(path) or
+                           paths.PORTABLE and os.path.exists(os.path.join(target, os.path.basename(path))))
+
+
 def on_disk(info, audio, target):
     """True when this video's finished file is still on the computer."""
     path = load_history().get(video_key(info, audio))
-    if path and os.path.exists(path):
+    if still_there(path, target):
         return True
     site, vid = info.get("extractor_key") or info.get("ie_key") or "", info.get("id")
     if not vid or site in ("", "Generic") or not os.path.isdir(target):
@@ -199,7 +206,7 @@ def file_worker(key, url, referer, target, at=None):
             active.add(k)
         try:
             old = load_history().get(k)
-            if busy or (old and os.path.exists(old)):
+            if busy or still_there(old, target):
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
                 path = engine.download(url, target, progress, lambda: key in cancelled,
@@ -244,7 +251,7 @@ def torrent_worker(key, source, target, ask=True):
             active.add(k)
         claimed.append(k)
         old = load_history().get(k)
-        return bool(old and os.path.exists(old))
+        return still_there(old, target)
 
     with slots:
         try:
@@ -269,7 +276,30 @@ def torrent_worker(key, source, target, ask=True):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def api(self):
+        """Local programs (si-cli, AI assistants) prove who they are with the token file."""
+        status, result = 403, {}
+        sent = self.headers.get("X-SI-Token", "")
+        if hmac.compare_digest(sent.encode(), paths.token().encode()) and \
+                self.headers.get("Host") == f"127.0.0.1:{PORT}":
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                request = json.loads(self.rfile.read(min(size, 10000)))
+                reply, ready = [], threading.Event()
+                jobs.put(("api", request, reply, ready))  # the window's thread owns the list
+                status = 200 if ready.wait(15) else 503
+                result = reply[0] if reply else {}
+            except Exception:
+                status = 400
+        body = json.dumps(result).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
+        if self.path == "/api":
+            return self.api()
         # only our browser extension may add downloads, never a web page
         origin = self.headers.get("Origin", "")
         ok = origin.startswith(("chrome-extension://", "moz-extension://")) and \

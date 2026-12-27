@@ -28,6 +28,8 @@ try:
     check("ইনস্টল হয়েছে", os.path.exists(os.path.join(root, "SIDownloader.exe")))
     app = subprocess.Popen([os.path.join(root, "SIDownloader.exe")])
     check("অ্যাপ চালু হয়েছে", wait(port_open, 60))
+    check("কমান্ড লাইন অ্যাপের সাথে কথা বলে",
+          subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=60).returncode == 0)
     subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",
                     "testsrc=duration=3:size=640x360", "-pix_fmt", "yuv420p", "site/clip.mp4"], check=True)
     open("site/index.html", "w").write('<title>sitest</title><video src="clip.mp4" width="640" controls></video>')

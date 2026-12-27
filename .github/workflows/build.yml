@@ -11,6 +11,7 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install "yt-dlp[default]" pyinstaller cryptography libtorrent==2.0.15
       - run: pyinstaller --onefile --windowed --name SIDownloader --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
+      - run: pyinstaller --onefile --console --name si-cli cli.py
       - name: Get ffmpeg and deno
         shell: pwsh
         run: |
@@ -25,6 +26,14 @@ jobs:
         run: |
           choco install innosetup --version=6.3.3 --allow-downgrade -y
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" setup.iss
+      - name: Make portable zip
+        shell: pwsh
+        run: |
+          mkdir portable, out -Force
+          Copy-Item dist\*.exe, bin\*.exe, help.html, LICENSE portable
+          Copy-Item extension portable -Recurse
+          New-Item portable\portable.txt -ItemType File
+          Compress-Archive portable\* out\SI-Downloader-Portable.zip
       - name: Test on Windows
         env:
           PYTHONUTF8: "1"
@@ -39,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(out/*.exe out/*.png)
+          files=(out/*.exe out/*.zip out/*.png)
           [ -f out/report.txt ] || echo "Build failed before testing" > report.txt
           notes=out/report.txt; [ -f $notes ] || notes=report.txt
           gh release create build-${{ github.run_number }} "${files[@]}" --title "SI Downloader PC ${{ github.run_number }}" --notes-file $notes

@@ -1,12 +1,12 @@
 [Setup]
 AppName=SI Downloader
-AppVersion=1.7
+AppVersion=1.8
 DefaultDirName={localappdata}\Programs\SI Downloader
 PrivilegesRequired=lowest
 OutputDir=out
 OutputBaseFilename=SI-Downloader-Setup
 [Files]
-Source: "dist\SIDownloader.exe"; DestDir: "{app}"
+Source: "dist\*.exe"; DestDir: "{app}"
 Source: "bin\*.exe"; DestDir: "{app}"
 Source: "extension\*"; DestDir: "{%USERPROFILE}\SI Downloader Extension"
 Source: "help.html"; DestDir: "{app}"

@@ -1,7 +1,9 @@
 """The main window."""
 import datetime, json, os, sys, threading, tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
-import engine, manager, schedule, vault
+import engine, manager, paths, schedule, vault
+import lang as languages
+from lang import tr
 
 COLUMNS = [("name", "File name", 300), ("q", "Q", 30), ("size", "Size", 80), ("status", "Status", 170),
            ("eta", "Time left", 70), ("rate", "Transfer rate", 95), ("added", "Added", 95)]
@@ -15,25 +17,29 @@ def status_text(item):
     if item["status"] == "Downloading":
         return item["progress"]
     if item["status"] == "Failed":
-        return "Failed: " + item["note"]
+        return tr("Failed") + ": " + item["note"]
     if item["status"] == "Duplicate":
         return item["note"]
     if item["status"] == "Done" and item["note"]:
-        return "Done " + item["note"]
-    return item["status"]
+        return tr("Done") + " " + item["note"]
+    return tr(item["status"])
 
 
 def run(core):
     data = os.path.dirname(core.HISTORY)
     settings_file = os.path.join(data, "settings.json")
     settings = {"dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
-                "connections": 8, "seed": 0, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
+                "connections": 8, "language": "en", "seed": 0, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
     try:
         with open(settings_file, encoding="utf-8") as f:
             settings.update(json.load(f))
     except (OSError, ValueError, TypeError):
         pass
     settings["schedule"] = {**schedule.DEFAULT, **settings["schedule"]}
+
+    languages.current[0] = settings["language"]
+    if paths.PORTABLE and not os.path.isdir(os.path.dirname(settings["folder"])):
+        settings["folder"] = core.folder  # the drive letter changed
 
     def save_settings():
         os.makedirs(data, exist_ok=True)
@@ -85,7 +91,7 @@ def run(core):
         win = tk.Toplevel(root)
         win.title("Add URL")
         win.transient(root)
-        ttk.Label(win, text="Address").grid(row=0, column=0, padx=8, pady=8, sticky="w")
+        ttk.Label(win, text=tr("Address")).grid(row=0, column=0, padx=8, pady=8, sticky="w")
         link = ttk.Entry(win, width=60)
         link.grid(row=0, column=1, columnspan=3, padx=8, pady=8, sticky="we")
         try:
@@ -94,15 +100,15 @@ def run(core):
                 link.insert(0, clip)
         except tk.TclError:
             pass
-        ttk.Label(win, text="Video quality").grid(row=1, column=0, padx=8, sticky="w")
+        ttk.Label(win, text=tr("Video quality")).grid(row=1, column=0, padx=8, sticky="w")
         quality = ttk.Combobox(win, values=core.QUALITY, state="readonly", width=8)
         quality.set(settings["quality"])
         quality.grid(row=1, column=1, sticky="w", padx=8)
-        ttk.Label(win, text="Audio language").grid(row=1, column=2, sticky="e")
+        ttk.Label(win, text=tr("Audio language")).grid(row=1, column=2, sticky="e")
         lang = ttk.Combobox(win, values=core.LANGS, state="readonly", width=6)
         lang.grid(row=1, column=3, sticky="w", padx=8)
         playlist = tk.BooleanVar()
-        ttk.Checkbutton(win, text="Whole playlist", variable=playlist).grid(row=2, column=1, sticky="w", padx=8)
+        ttk.Checkbutton(win, text=tr("Whole playlist"), variable=playlist).grid(row=2, column=1, sticky="w", padx=8)
 
         def accept(later):
             url = str(link.get()).strip()
@@ -125,8 +131,8 @@ def run(core):
         buttons = ttk.Frame(win, padding=8)
         buttons.grid(row=3, column=0, columnspan=4, sticky="e")
         for text, later in [("Download now", False), ("Download later", True)]:
-            ttk.Button(buttons, text=text, command=lambda later=later: accept(later)).pack(side="left", padx=4)
-        ttk.Button(buttons, text="Cancel", command=win.destroy).pack(side="left", padx=4)
+            ttk.Button(buttons, text=tr(text), command=lambda later=later: accept(later)).pack(side="left", padx=4)
+        ttk.Button(buttons, text=tr("Cancel"), command=win.destroy).pack(side="left", padx=4)
 
         def browse_torrent():
             chosen = filedialog.askopenfilename(filetypes=[("Torrent", "*.torrent")], parent=win)
@@ -134,7 +140,7 @@ def run(core):
                 link.delete(0, "end")
                 link.insert(0, chosen)
 
-        ttk.Button(buttons, text="Open .torrent", command=browse_torrent).pack(side="left", padx=4)
+        ttk.Button(buttons, text=tr("Open .torrent"), command=browse_torrent).pack(side="left", padx=4)
         link.focus_set()
 
     def choose_files(names, answer, ready):
@@ -153,7 +159,7 @@ def run(core):
             win.destroy()
 
         win.protocol("WM_DELETE_WINDOW", lambda: reply(None))
-        ttk.Button(win, text="Download", command=lambda: reply(list(box.curselection()))).pack(pady=(0, 8))
+        ttk.Button(win, text=tr("Download"), command=lambda: reply(list(box.curselection()))).pack(pady=(0, 8))
 
     def resume():
         for key in selected():
@@ -239,7 +245,7 @@ def run(core):
                                             ("connections", "Connections per file (1-16)"),
                                             ("parallel", "Queue: files at once (1-8)"),
                                             ("seed", "Torrent: share for minutes after finishing")]):
-            ttk.Label(win, text=label).grid(row=row, column=0, padx=8, pady=4, sticky="w")
+            ttk.Label(win, text=tr(label)).grid(row=row, column=0, padx=8, pady=4, sticky="w")
             entries[key] = ttk.Entry(win, width=45)
             entries[key].insert(0, str(settings[key]))
             entries[key].grid(row=row, column=1, padx=8, pady=4)
@@ -250,17 +256,24 @@ def run(core):
                 entries["folder"].delete(0, "end")
                 entries["folder"].insert(0, chosen)
 
-        ttk.Button(win, text="Browse", command=browse).grid(row=0, column=2, padx=4)
-        ttk.Label(win, text="Default video quality").grid(row=5, column=0, padx=8, sticky="w")
+        ttk.Button(win, text=tr("Browse"), command=browse).grid(row=0, column=2, padx=4)
+        ttk.Label(win, text=tr("Default video quality")).grid(row=5, column=0, padx=8, sticky="w")
         quality = ttk.Combobox(win, values=core.QUALITY, state="readonly", width=8)
         quality.set(settings["quality"])
         quality.grid(row=5, column=1, padx=8, sticky="w")
         boot = tk.BooleanVar(value=schedule.autostart())
         dark = tk.BooleanVar(value=settings["dark"])
-        ttk.Checkbutton(win, text="Start with Windows", variable=boot).grid(row=6, column=1, sticky="w")
-        ttk.Checkbutton(win, text="Dark mode", variable=dark).grid(row=7, column=1, sticky="w")
+        ttk.Checkbutton(win, text=tr("Start with Windows"), variable=boot).grid(row=6, column=1, sticky="w")
+        ttk.Checkbutton(win, text=tr("Dark mode"), variable=dark).grid(row=7, column=1, sticky="w")
+
+        ttk.Label(win, text=tr("Language (after restart)")).grid(row=8, column=0, padx=8, sticky="w")
+        language = ttk.Combobox(win, values=list(languages.NAMES.values()), state="readonly", width=10)
+        language.set(languages.NAMES[settings["language"]])
+        language.grid(row=8, column=1, padx=8, sticky="w")
 
         def ok():
+            chosen = str(language.get())
+            settings["language"] = next((k for k, v in languages.NAMES.items() if v == chosen), "en")
             numbers = {k: str(entries[k].get()).strip() for k in ("limit", "connections", "parallel", "seed")}
             if not (all(v.isdigit() for v in numbers.values()) and 1 <= int(numbers["connections"]) <= 16
                     and 1 <= int(numbers["parallel"]) <= 8):
@@ -275,7 +288,7 @@ def run(core):
             paint()
             win.destroy()
 
-        ttk.Button(win, text="OK", command=ok).grid(row=8, column=1, sticky="e", padx=8, pady=8)
+        ttk.Button(win, text=tr("OK"), command=ok).grid(row=9, column=1, sticky="e", padx=8, pady=8)
 
     def scheduler():
         s = settings["schedule"]
@@ -289,7 +302,7 @@ def run(core):
         for row, (key, label) in enumerate([("start", "Start download at (HH:MM)"),
                                             ("stop", "Stop download at (empty = never)"),
                                             ("date", "Date for Once (YYYY-MM-DD)")], 1):
-            ttk.Label(win, text=label).grid(row=row, column=0, padx=8, pady=3, sticky="w")
+            ttk.Label(win, text=tr(label)).grid(row=row, column=0, padx=8, pady=3, sticky="w")
             entries[key] = ttk.Entry(win, width=14)
             entries[key].insert(0, s[key] or (datetime.date.today().isoformat() if key == "date" else ""))
             entries[key].grid(row=row, column=1, padx=8, sticky="w")
@@ -319,7 +332,7 @@ def run(core):
             save_settings()
             win.destroy()
 
-        ttk.Button(win, text="Apply", command=apply).grid(row=6, column=1, sticky="e", padx=8, pady=8)
+        ttk.Button(win, text=tr("Apply"), command=apply).grid(row=6, column=1, sticky="e", padx=8, pady=8)
 
     def when_done():
         action = settings["schedule"]["after"]
@@ -353,7 +366,7 @@ def run(core):
                 schedule.power(action)
 
         win.protocol("WM_DELETE_WINDOW", cancel)
-        ttk.Button(win, text="Cancel", command=cancel).pack(pady=8)
+        ttk.Button(win, text=tr("Cancel"), command=cancel).pack(pady=8)
         count()
 
     def ask_password():
@@ -448,8 +461,8 @@ def run(core):
     ]:
         menu = tk.Menu(bar, tearoff=0)
         for text, command in entries:
-            menu.add_command(label=text, command=command)
-        bar.add_cascade(label=title, menu=menu)
+            menu.add_command(label=tr(text), command=command)
+        bar.add_cascade(label=tr(title), menu=menu)
     root.configure(menu=bar)
 
     tools = ttk.Frame(root, padding=6)
@@ -458,7 +471,7 @@ def run(core):
                           ("⏹ Stop all", stop_all), ("✖ Delete", remove), ("🧹 Delete finished", remove_finished),
                           ("⚙ Options", options), ("⏰ Scheduler", scheduler), ("⏵ Start queue", start_queue), ("⏸ Stop queue", stop_queue),
                           ("🔒 Vault", open_vault)]:
-        ttk.Button(tools, text=text, command=command).pack(side="left", padx=2)
+        ttk.Button(tools, text=text.split(" ", 1)[0] + " " + tr(text.split(" ", 1)[1]), command=command).pack(side="left", padx=2)
 
     body = ttk.Frame(root)
     body.pack(fill="both", expand=True, padx=6, pady=(0, 6))
@@ -466,11 +479,11 @@ def run(core):
     side.column("#0", width=170, stretch=False)
     side.pack(side="left", fill="y")
     for name in manager.FILTERS:
-        side.insert("", "end", iid=name, text=name)
+        side.insert("", "end", iid=name, text=tr(name))
     side.selection_set("All downloads")
     table = ttk.Treeview(body, columns=[c[0] for c in COLUMNS], show="headings", selectmode="extended")
     for key, title, width in COLUMNS:
-        table.heading(key, text=title)
+        table.heading(key, text=tr(title))
         table.column(key, width=width, stretch=key == "name")
     scroll = ttk.Scrollbar(body, command=table.yview)
     table.configure(yscrollcommand=scroll.set)
@@ -510,7 +523,7 @@ def run(core):
                           ("Remove from queue", lambda: queue_selected(False)),
                           ("Move up", lambda: move(-1)), ("Move down", lambda: move(1)),
                           ("Copy address", copy_address), ("Move to vault", lock_files), ("Delete", remove)]:
-        context.add_command(label=text, command=command)
+        context.add_command(label=tr(text), command=command)
 
     def popup(event):
         row = table.identify_row(event.y)
@@ -521,6 +534,23 @@ def run(core):
 
     table.bind("<Button-3>", popup)
 
+    def api(request):
+        action, key = request.get("action"), str(request.get("id", ""))
+        if action == "list":
+            return {"downloads": [{"id": i["id"], "name": i["name"] or i["url"], "status": i["status"],
+                                   "progress": i["progress"]} for i in downloads.items]}
+        if action == "add":
+            url, quality = str(request.get("url", "")), str(request.get("quality", settings["quality"]))
+            if not url.startswith(("http://", "https://", "magnet:?")) or quality not in core.QUALITY:
+                return {"ok": False}
+            kind = "torrent" if core.torrent.is_torrent(url) else "file" if core.FILE_LINK.search(url) else "video"
+            item = downloads.add(url, kind, bool(request.get("later")), quality=quality)
+            return {"ok": True, "id": item["id"]}
+        if not downloads.get(key) or action not in ("pause", "resume", "remove"):
+            return {"ok": False}
+        {"pause": downloads.stop, "resume": downloads.start, "remove": downloads.remove}[action](key)
+        return {"ok": True}
+
     awake = [False]
 
     def poll():
@@ -529,6 +559,11 @@ def run(core):
             if job[0] == "add":
                 url, quality, playlist, lang, cookies = (*job[1:], None, None)[:5]
                 downloads.add(url, "video", cookies=cookies, quality=quality, playlist=playlist, lang=lang or "")
+            elif job[0] == "api":
+                try:
+                    job[2].append(api(job[1]))
+                finally:
+                    job[3].set()
             elif job[0] == "addtorrent":
                 downloads.add(job[1], "torrent")
             elif job[0] == "choose":
