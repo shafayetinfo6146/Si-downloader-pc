@@ -1,7 +1,8 @@
-import json, os, queue, sys, threading, tkinter as tk
+import datetime, json, os, queue, sys, tempfile, threading, time, tkinter as tk
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 import yt_dlp
+import vault
 
 HERE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")  # ffmpeg, deno
@@ -37,6 +38,40 @@ def remember(key, path):
         with open(HISTORY + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(HISTORY + ".tmp", HISTORY)
+
+
+def moved(old, new):
+    """Keeps a moved file counted as downloaded."""
+    for key, path in load_history().items():
+        if path == old:
+            remember(key, new)
+
+
+def start_time(text, now=None):
+    """Seconds since the epoch for the next HH:MM, or None when left empty."""
+    if not text.strip():
+        return None
+    t = datetime.datetime.strptime(text.strip(), "%H:%M")
+    now = now or datetime.datetime.now()
+    at = now.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+    return (at if at > now else at + datetime.timedelta(days=1)).timestamp()
+
+
+def cookie_file(cookies):
+    """Writes the browser's cookies for one site to a temporary Netscape file."""
+    lines = ["# Netscape HTTP Cookie File"]
+    for c in cookies:
+        domain = str(c["domain"])
+        row = [("#HttpOnly_" if c.get("httpOnly") else "") + domain,
+               "TRUE" if domain.startswith(".") else "FALSE", str(c.get("path", "/")),
+               "TRUE" if c.get("secure") else "FALSE", str(int(c.get("expirationDate", 0))),
+               str(c["name"]), str(c["value"])]
+        if not any(ch in field for field in row for ch in "\t\r\n"):
+            lines.append("\t".join(row))
+    fd, path = tempfile.mkstemp(suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
 
 
 def video_key(info, audio):
@@ -80,7 +115,7 @@ def options(quality, playlist, target, hook, lang=""):
     return o
 
 
-def worker(key, url, quality, playlist, target, lang=""):
+def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
     def hook(d):
         if key in cancelled:
             raise yt_dlp.utils.DownloadCancelled()
@@ -89,7 +124,10 @@ def worker(key, url, quality, playlist, target, lang=""):
         speed = f"{(d.get('speed') or 0) / 1048576:.1f} MB/s"
         name = os.path.basename(d.get("filename", ""))
         jobs.put(("update", key, name, f"{pct}  {speed}"))
+    while at and time.time() < at and key not in cancelled:
+        time.sleep(1)
     with slots:
+        jar = None
         try:
             if key in cancelled:
                 raise yt_dlp.utils.DownloadCancelled()
@@ -114,9 +152,12 @@ def worker(key, url, quality, playlist, target, lang=""):
                 if current[0]:
                     remember(current[0], path)
                     done.append(path)
+                    jobs.put(("file", key, path))
 
             o = options(quality, playlist, target, hook, lang)
             o["match_filter"], o["post_hooks"] = skip_duplicates, [finished]
+            if cookies:
+                o["cookiefile"] = jar = cookie_file(cookies)
             try:
                 with yt_dlp.YoutubeDL(o) as y:
                     y.download([url])
@@ -134,6 +175,9 @@ def worker(key, url, quality, playlist, target, lang=""):
             jobs.put(("update", key, None, "Cancelled"))
         except Exception as e:
             jobs.put(("update", key, None, "Failed: " + str(e)[:150]))
+        finally:
+            if jar and os.path.exists(jar):
+                os.remove(jar)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -145,12 +189,13 @@ class Handler(BaseHTTPRequestHandler):
         if ok:
             try:
                 size = int(self.headers.get("Content-Length", 0))
-                data = json.loads(self.rfile.read(min(size, 10000)))
+                data = json.loads(self.rfile.read(min(size, 500000)))
                 url, q = str(data["url"]), data.get("quality", "Best")
                 lang = data.get("lang", "")
                 ok = url.startswith(("http://", "https://")) and q in QUALITY and lang in LANGS
                 if ok:
-                    jobs.put(("add", url, q, bool(data.get("playlist")), lang))
+                    jobs.put(("add", url, q, bool(data.get("playlist")), lang,
+                              data.get("cookies") or None))
             except Exception:
                 ok = False
         self.send_response(200 if ok else 403)
@@ -171,6 +216,11 @@ def main():
     root.geometry("760x420")
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
+    second = ttk.Frame(root, padding=(8, 0, 8, 8))
+    second.pack(fill="x")
+    ttk.Label(second, text="Start at (HH:MM, empty = now)").pack(side="left")
+    when = ttk.Entry(second, width=7)
+    when.pack(side="left", padx=6)
     link = ttk.Entry(top)
     link.pack(side="left", fill="x", expand=True)
     quality = ttk.Combobox(top, values=QUALITY, state="readonly", width=7)
@@ -186,10 +236,18 @@ def main():
     table.heading("state", text="Status")
     table.column("name", width=480)
 
-    def add(url, q, pl, lang=""):
-        key = table.insert("", 0, values=(url, "Waiting"))
+    files = {}  # row -> finished file
+
+    def add(url, q, pl, lang="", cookies=None):
+        try:
+            at = start_time(when.get())
+        except ValueError:
+            at = None
+            messagebox.showwarning("SI Downloader", "Time must look like 23:30. Starting now.")
+        state = "Scheduled " + when.get().strip() if at else "Waiting"
+        key = table.insert("", 0, values=(url, state))
         os.makedirs(folder, exist_ok=True)
-        threading.Thread(target=worker, args=(key, url, q, pl, folder, lang), daemon=True).start()
+        threading.Thread(target=worker, args=(key, url, q, pl, folder, lang, cookies, at), daemon=True).start()
 
     def manual():
         url = link.get().strip()
@@ -211,6 +269,122 @@ def main():
         if hasattr(os, "startfile"):
             os.startfile(folder)
 
+    def play(_=None):
+        for row in table.selection():
+            if os.path.exists(files.get(row, "")) and hasattr(os, "startfile"):
+                os.startfile(files[row])
+
+    table.bind("<Double-1>", play)
+
+    def ask_password():
+        new = not vault.exists()
+        pw = simpledialog.askstring("Vault", "New password (if forgotten, files are lost):" if new
+                                    else "Vault password:", show="*", parent=root)
+        if not pw:
+            return None
+        if new and pw != simpledialog.askstring("Vault", "Type it again:", show="*", parent=root):
+            messagebox.showerror("Vault", "Passwords do not match")
+            return None
+        if not vault.unlock(pw):
+            messagebox.showerror("Vault", "Wrong password")
+            return None
+        return pw
+
+    def in_background(work, done):
+        result = []
+
+        def run():
+            try:
+                result.append((work(), None))
+            except Exception as e:
+                result.append((None, str(e) or type(e).__name__))
+
+        def check():
+            if not result:
+                root.after(300, check)
+            elif result[0][1]:
+                messagebox.showerror("Vault", result[0][1])
+            else:
+                done(result[0][0])
+
+        threading.Thread(target=run, daemon=True).start()
+        check()
+
+    def lock_files():
+        rows = [r for r in table.selection() if os.path.exists(files.get(r, ""))]
+        if not rows:
+            messagebox.showinfo("Vault", "Select finished downloads first")
+            return
+        pw = ask_password()
+        if not pw:
+            return
+        for row in rows:
+            old = files.pop(row)
+
+            def locked(new, row=row, old=old):
+                moved(old, new)
+                table.set(row, "state", "In vault")
+
+            in_background(lambda old=old: vault.add(old, pw), locked)
+
+    def open_vault():
+        pw = ask_password()
+        if not pw:
+            return
+        win = tk.Toplevel(root)
+        win.title("Vault")
+        win.geometry("520x300")
+        names = tk.Listbox(win, selectmode="extended")
+        names.pack(fill="both", expand=True, padx=8, pady=8)
+        paths = []
+        for path in vault.files():
+            try:
+                names.insert("end", vault.name_of(path, pw))
+                paths.append(path)
+            except Exception:
+                pass
+
+        def take_out():
+            for i in reversed(names.curselection()):
+                path = paths.pop(i)
+                names.delete(i)
+                in_background(lambda path=path: vault.restore(path, pw, folder),
+                              lambda out, path=path: moved(path, out))
+
+        ttk.Button(win, text="Move back to downloads", command=take_out).pack(pady=(0, 8))
+
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    settings = os.path.join(os.path.dirname(HISTORY), "settings.json")
+    try:
+        with open(settings, encoding="utf-8") as f:
+            dark = bool(json.load(f).get("dark"))
+    except (OSError, ValueError, AttributeError):
+        dark = False
+
+    def paint():
+        bg, fg, field = ("#1e1e2e", "#eeeeee", "#2b2b3c") if dark else ("#f4f4f7", "#111111", "#ffffff")
+        root.configure(bg=bg)
+        style.configure(".", background=bg, foreground=fg, fieldbackground=field)
+        style.configure("Treeview", background=field, foreground=fg, fieldbackground=field)
+        style.configure("Treeview.Heading", background=bg, foreground=fg)
+        style.configure("TButton", background=field)
+        style.map("TButton", background=[("active", "#6d28d9")], foreground=[("active", "#ffffff")])
+        style.map("TCombobox", fieldbackground=[("readonly", field)])
+
+    def toggle_theme():
+        nonlocal dark
+        dark = not dark
+        paint()
+        os.makedirs(os.path.dirname(settings), exist_ok=True)
+        with open(settings, "w", encoding="utf-8") as f:
+            json.dump({"dark": dark}, f)
+
+    paint()
+    for text, cmd in [("Play", play), ("Move to vault", lock_files), ("Vault", open_vault),
+                      ("Dark / Light", toggle_theme)]:
+        ttk.Button(second, text=text, command=cmd).pack(side="left", padx=4)
+
     def add_extension():
         root.clipboard_clear()
         root.clipboard_append(EXT_DIR)  # paste it into the browser's folder picker
@@ -227,6 +401,8 @@ def main():
             job = jobs.get()
             if job[0] == "add":
                 add(*job[1:])
+            elif job[0] == "file":
+                files[job[1]] = job[2]
             else:
                 _, key, name, state = job
                 if name:

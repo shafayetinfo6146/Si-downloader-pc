@@ -2,7 +2,7 @@ const api = chrome;  // Firefox supports chrome.* with callbacks too
 const $ = (id) => document.getElementById(id);
 const tab = (fn) => api.tabs.query({active: true, currentWindow: true}, ([t]) => fn(t));
 const send = (url, playlist) => new Promise(done => api.runtime.sendMessage(
-  {url, playlist, quality: $("q").value, lang: $("l").value}, done));
+  {url, playlist, quality: $("q").value, lang: $("l").value, login: $("c").checked}, done));
 const closed = "Open the SI Downloader app first";
 
 $("go").onclick = () => tab(async t => $("out").textContent = await send(t.url, $("p").checked) ? "Added" : closed);
