@@ -5,8 +5,8 @@ import engine, manager, paths, schedule, vault
 import lang as languages
 from lang import tr
 
-COLUMNS = [("name", "File name", 300), ("q", "Q", 30), ("size", "Size", 80), ("status", "Status", 170),
-           ("eta", "Time left", 70), ("rate", "Transfer rate", 95), ("added", "Added", 95)]
+COLUMNS = [("name", "File name", 220), ("q", "Q", 30), ("size", "Size", 70), ("status", "Status", 140),
+           ("eta", "Time left", 70), ("rate", "Transfer rate", 90), ("added", "Added", 90)]
 
 
 def size_text(n):
@@ -68,7 +68,7 @@ def run(core):
 
     root = tk.Tk()
     root.title("SI Downloader")
-    root.geometry("1100x560")
+    root.geometry(f"{max(800, min(1100, int(root.winfo_screenwidth()) - 20))}x560")
     style = ttk.Style(root)
     style.theme_use("clam")
     view = ["All downloads"]
@@ -80,6 +80,7 @@ def run(core):
         style.configure("Treeview", background=field, foreground=fg, fieldbackground=field, rowheight=24)
         style.configure("Treeview.Heading", background=bg, foreground=fg)
         style.configure("TButton", background=field, padding=(8, 6))
+        style.configure("Tool.TButton", padding=(2, 4), anchor="center", justify="center")
         style.map("Treeview", background=[("selected", "#6d28d9")], foreground=[("selected", "#ffffff")])
         style.map("TButton", background=[("active", "#6d28d9")], foreground=[("active", "#ffffff")])
         style.map("TCombobox", fieldbackground=[("readonly", field)])
@@ -471,7 +472,9 @@ def run(core):
                           ("⏹ Stop all", stop_all), ("✖ Delete", remove), ("🧹 Delete finished", remove_finished),
                           ("⚙ Options", options), ("⏰ Scheduler", scheduler), ("⏵ Start queue", start_queue), ("⏸ Stop queue", stop_queue),
                           ("🔒 Vault", open_vault)]:
-        ttk.Button(tools, text=text.split(" ", 1)[0] + " " + tr(text.split(" ", 1)[1]), command=command).pack(side="left", padx=2)
+        icon, label = text.split(" ", 1)  # icon above the name, so all buttons fit a small screen
+        ttk.Button(tools, text=icon + "\n" + tr(label), command=command, style="Tool.TButton", width=0).pack(
+            side="left", padx=1)
 
     body = ttk.Frame(root)
     body.pack(fill="both", expand=True, padx=6, pady=(0, 6))
@@ -536,6 +539,10 @@ def run(core):
 
     def api(request):
         action, key = request.get("action"), str(request.get("id", ""))
+        if action == "show":
+            root.deiconify()
+            root.lift()
+            return {"ok": True}
         if action == "list":
             return {"downloads": [{"id": i["id"], "name": i["name"] or i["url"], "status": i["status"],
                                    "progress": i["progress"]} for i in downloads.items]}

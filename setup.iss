@@ -1,6 +1,6 @@
 [Setup]
 AppName=SI Downloader
-AppVersion=1.8
+AppVersion=1.9
 DefaultDirName={localappdata}\Programs\SI Downloader
 PrivilegesRequired=lowest
 OutputDir=out
@@ -18,5 +18,5 @@ Name: "startup"; Description: "Start with Windows"
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "SIDownloader"; ValueData: """{app}\SIDownloader.exe"" --hidden"; Tasks: startup; Flags: uninsdeletevalue
 [Run]
-Filename: "{app}\help.html"; Flags: shellexec postinstall; Description: "Add the browser extension"
-Filename: "{app}\SIDownloader.exe"; Flags: nowait postinstall; Description: "Open SI Downloader"
+Filename: "{app}\help.html"; Flags: shellexec postinstall skipifsilent; Description: "Add the browser extension"
+Filename: "{app}\SIDownloader.exe"; Flags: nowait postinstall skipifsilent; Description: "Open SI Downloader"

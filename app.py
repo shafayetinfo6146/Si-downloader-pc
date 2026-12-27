@@ -275,6 +275,20 @@ def torrent_worker(key, source, target, ask=True):
         jobs.put(("update", key, None, state))
 
 
+class Server(ThreadingHTTPServer):
+    # Windows would let a second copy bind the same port with address reuse on
+    allow_reuse_address = False
+
+
+def show_running():
+    """Asks the copy that is already open to show its window."""
+    import cli
+    try:
+        cli.call({"action": "show"})
+    except (RuntimeError, OSError, ValueError):
+        pass
+
+
 class Handler(BaseHTTPRequestHandler):
     def api(self):
         """Local programs (si-cli, AI assistants) prove who they are with the token file."""
@@ -335,9 +349,11 @@ def main():
         torrent.session()
         return
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    except OSError:
-        return  # already running
+        server = Server(("127.0.0.1", PORT), Handler)
+    except OSError:  # already running
+        if "--hidden" not in sys.argv:
+            show_running()
+        return
     threading.Thread(target=server.serve_forever, daemon=True).start()
     import ui
     ui.run(sys.modules[__name__])

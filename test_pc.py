@@ -28,6 +28,14 @@ try:
     check("ইনস্টল হয়েছে", os.path.exists(os.path.join(root, "SIDownloader.exe")))
     app = subprocess.Popen([os.path.join(root, "SIDownloader.exe")])
     check("অ্যাপ চালু হয়েছে", wait(port_open, 60))
+    second = subprocess.Popen([os.path.join(root, "SIDownloader.exe")])
+    try:
+        second.wait(timeout=60)
+        closed = True
+    except subprocess.TimeoutExpired:
+        second.kill()
+        closed = False
+    check("অ্যাপ দ্বিতীয়বার আলাদা করে খোলে না", closed)
     check("কমান্ড লাইন অ্যাপের সাথে কথা বলে",
           subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=60).returncode == 0)
     subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",
