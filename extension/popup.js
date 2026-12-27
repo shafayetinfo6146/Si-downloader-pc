@@ -40,3 +40,6 @@ $("pick").onclick = async () => {
   $("pick").disabled = false;
   $("out").textContent = added === boxes.length ? added + " added" : closed;
 };
+
+chrome.storage.local.get({catch: true}, set => $("k").checked = set.catch);
+$("k").onchange = () => chrome.storage.local.set({catch: $("k").checked});

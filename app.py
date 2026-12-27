@@ -1,8 +1,8 @@
-import datetime, json, os, queue, sys, tempfile, threading, time, tkinter as tk
+import datetime, json, os, queue, re, subprocess, sys, tempfile, threading, time, tkinter as tk
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import yt_dlp
-import vault
+import engine, vault
 
 HERE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")  # ffmpeg, deno
@@ -12,6 +12,8 @@ LANGS = ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"]  # "" = the v
 EXT_DIR = os.path.join(os.path.expanduser("~"), "SI Downloader Extension")
 HISTORY = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "SI Downloader", "history.json")
 lock, active = threading.Lock(), set()
+speed = [0]  # bytes per second, 0 = no limit
+FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
 jobs, slots, cancelled = queue.Queue(), threading.Semaphore(3), set()
 folder = os.path.join(os.path.expanduser("~"), "Downloads", "SI Downloader")
 
@@ -155,6 +157,8 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
                     jobs.put(("file", key, path))
 
             o = options(quality, playlist, target, hook, lang)
+            if speed[0]:
+                o["ratelimit"] = speed[0]
             o["match_filter"], o["post_hooks"] = skip_duplicates, [finished]
             if cookies:
                 o["cookiefile"] = jar = cookie_file(cookies)
@@ -180,6 +184,39 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
                 os.remove(jar)
 
 
+def file_worker(key, url, referer, target, at=None):
+    def progress(got, size, rate):
+        pct = f"{got * 100 / size:.0f}%" if size else f"{got / 1048576:.1f} MB"
+        jobs.put(("update", key, None, f"{pct}  {rate / 1048576:.1f} MB/s"))
+    while at and time.time() < at and key not in cancelled:
+        time.sleep(1)
+    k = "file " + url
+    with slots:
+        with lock:
+            busy = k in active
+            active.add(k)
+        try:
+            old = load_history().get(k)
+            if busy or (old and os.path.exists(old)):
+                state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
+            else:
+                path = engine.download(url, target, progress, lambda: key in cancelled,
+                                       lambda: speed[0], referer)
+                remember(k, path)
+                jobs.put(("file", key, path))
+                jobs.put(("update", key, os.path.basename(path), "Done"))
+                return
+        except engine.Cancelled:
+            state = "Cancelled"
+        except Exception as e:
+            state = "Failed: " + str(e)[:150]
+        finally:
+            if not busy:
+                with lock:
+                    active.discard(k)
+        jobs.put(("update", key, None, state))
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # only our browser extension may add downloads, never a web page
@@ -193,7 +230,12 @@ class Handler(BaseHTTPRequestHandler):
                 url, q = str(data["url"]), data.get("quality", "Best")
                 lang = data.get("lang", "")
                 ok = url.startswith(("http://", "https://")) and q in QUALITY and lang in LANGS
-                if ok:
+                if ok and data.get("file"):
+                    # refuse unless we can really fetch it, so the browser keeps its own download
+                    referer = str(data.get("referer", ""))
+                    engine.probe(url, referer)
+                    jobs.put(("addfile", url, referer))
+                elif ok:
                     jobs.put(("add", url, q, bool(data.get("playlist")), lang,
                               data.get("cookies") or None))
             except Exception:
@@ -213,7 +255,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     root = tk.Tk()
     root.title("SI Downloader")
-    root.geometry("760x420")
+    root.geometry("980x460")
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
     second = ttk.Frame(root, padding=(8, 0, 8, 8))
@@ -221,6 +263,11 @@ def main():
     ttk.Label(second, text="Start at (HH:MM, empty = now)").pack(side="left")
     when = ttk.Entry(second, width=7)
     when.pack(side="left", padx=6)
+    ttk.Label(second, text="Limit KB/s").pack(side="left")
+    cap = ttk.Entry(second, width=7)
+    cap.pack(side="left", padx=6)
+    shut = tk.BooleanVar()
+    ttk.Checkbutton(second, text="Shut down when finished", variable=shut).pack(side="left")
     link = ttk.Entry(top)
     link.pack(side="left", fill="x", expand=True)
     quality = ttk.Combobox(top, values=QUALITY, state="readonly", width=7)
@@ -249,10 +296,21 @@ def main():
         os.makedirs(folder, exist_ok=True)
         threading.Thread(target=worker, args=(key, url, q, pl, folder, lang, cookies, at), daemon=True).start()
 
+    def add_file(url, referer=""):
+        try:
+            at = start_time(when.get())
+        except ValueError:
+            at = None
+        key = table.insert("", 0, values=(url, "Scheduled " + when.get().strip() if at else "Waiting"))
+        threading.Thread(target=file_worker, args=(key, url, referer, folder, at), daemon=True).start()
+
     def manual():
         url = link.get().strip()
         if url.startswith(("http://", "https://")):
-            add(url, quality.get(), playlist.get(), language.get())
+            if FILE_LINK.search(url):
+                add_file(url)
+            else:
+                add(url, quality.get(), playlist.get(), language.get())
             link.delete(0, "end")
 
     def choose():
@@ -396,11 +454,27 @@ def main():
                       ("Open folder", show_folder), ("Change folder", choose), ("Quit", root.destroy)]:
         ttk.Button(bottom, text=text, command=cmd).pack(side="left", padx=4)
 
+    worked = [False]
+
     def poll():
+        text = str(cap.get()).strip()
+        speed[0] = int(text) * 1024 if text.isdigit() else 0
+        states = [str(table.set(r, "state")) for r in table.get_children()]
+        running = any(s == "Waiting" or s.startswith("Scheduled") or "/s" in s or "..." in s for s in states)
+        if running:
+            worked[0] = True
+        elif worked[0]:
+            worked[0] = False
+            if shut.get() and sys.platform == "win32":
+                subprocess.Popen(["shutdown", "/s", "/t", "60"])
+                if messagebox.askyesno("SI Downloader", "PC shuts down in 60 seconds. Cancel it?"):
+                    subprocess.Popen(["shutdown", "/a"])
         while not jobs.empty():
             job = jobs.get()
             if job[0] == "add":
                 add(*job[1:])
+            elif job[0] == "addfile":
+                add_file(*job[1:])
             elif job[0] == "file":
                 files[job[1]] = job[2]
             else:
