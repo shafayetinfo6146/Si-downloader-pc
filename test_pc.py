@@ -34,7 +34,7 @@ try:
     handler = functools.partial(SimpleHTTPRequestHandler, directory="site")
     web = ThreadingHTTPServer(("127.0.0.1", 8000), handler)
     threading.Thread(target=web.serve_forever, daemon=True).start()
-    ext = os.path.join(root, "extension")
+    ext = os.path.join(os.path.expanduser("~"), "SI Downloader Extension")
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context("profile", headless=False,
             args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}"])
@@ -49,6 +49,8 @@ try:
         page.screenshot(path="out/browser.png")
         target = os.path.join(os.path.expanduser("~"), "Downloads", "SI Downloader", "*.mp4")
         check("ভিডিও নেমেছে", wait(lambda: glob.glob(target), 90))
+        history = os.path.join(os.environ["APPDATA"], "SI Downloader", "history.json")
+        check("ডাউনলোডের হিসাব রাখা হয়েছে", wait(lambda: os.path.exists(history), 30))
         ctx.close()
     time.sleep(3)
     from PIL import ImageGrab
