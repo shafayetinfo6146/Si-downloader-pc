@@ -44,6 +44,7 @@ try:
         button.wait_for(timeout=30000)
         check("ব্রাউজারে এক্সটেনশনের বোতাম এসেছে", True)
         button.click()
+        page.get_by_role("button", name="Best").click()
         page.get_by_text("Added").wait_for(timeout=10000)
         check("বোতাম থেকে অ্যাপে লিংক গেছে", True)
         page.screenshot(path="out/browser.png")

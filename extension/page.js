@@ -1,27 +1,82 @@
+// Download button that sits on the video itself; drag it to move it
 (() => {
-  const api = chrome;  // Firefox supports chrome.* with callbacks too
-  let box;
-  setInterval(() => {
-    const has = [...document.querySelectorAll("video")].some(v => v.offsetWidth > 250);
-    if (!has) { if (box) box.style.display = "none"; return; }
-    if (!box) {
-      box = document.createElement("div");
-      box.style.cssText = "position:fixed;top:80px;right:12px;z-index:2147483647;display:flex;gap:4px";
-      const q = document.createElement("select"), b = document.createElement("button");
-      ["Best", "1080", "720", "480", "360", "MP3"].forEach(v => q.add(new Option(v, v, false, v === "1080")));
-      const lang = document.createElement("select");
-      ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"].forEach(v => lang.add(new Option(v || "Audio", v)));
-      b.textContent = "⬇ SI Download";
-      b.style.cssText = "background:#6d28d9;color:#fff;border:0;border-radius:6px;padding:6px 10px;cursor:pointer";
-      b.onclick = () => api.runtime.sendMessage({url: location.href, quality: q.value, lang: lang.value}, ok => {
-        b.textContent = ok ? "✓ Added" : "Open the SI app";
-        setTimeout(() => b.textContent = "⬇ SI Download", 2500);
-      });
-      box.append(q, lang, b);
-      document.documentElement.append(box);
-    }
-    box.style.display = "flex";
-  }, 1500);
+  let box, menu, main, lang, video, offset = {x: 8, y: 8}, dragged = false;
+  try { offset = JSON.parse(localStorage.getItem("si-offset")) || offset; } catch {}
+  const style = "background:#6d28d9;color:#fff;border:0;border-radius:6px;padding:7px 12px;font:bold 13px sans-serif;cursor:pointer";
+
+  function build() {
+    box = document.createElement("div");
+    box.id = "si-box";
+    box.style.cssText = "position:fixed;z-index:2147483647;display:none";
+    main = document.createElement("button");
+    main.textContent = "⬇ SI Download";
+    main.style.cssText = style;
+    menu = document.createElement("div");
+    menu.style.cssText = "display:none;flex-direction:column;gap:2px;margin-top:3px;background:#1e1e2e;padding:4px;border-radius:6px";
+    lang = document.createElement("select");
+    ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"].forEach(v => lang.add(new Option(v || "Audio", v)));
+    menu.append(lang);
+    ["Best", "1080", "720", "480", "360", "240", "144", "MP3"].forEach(q => {
+      const b = document.createElement("button");
+      b.textContent = q;
+      b.style.cssText = style;
+      b.onclick = () => {
+        menu.style.display = "none";
+        chrome.runtime.sendMessage({url: location.href, quality: q, lang: lang.value}, ok => {
+          main.textContent = ok ? "✓ Added" : "Open the SI app";
+          setTimeout(() => main.textContent = "⬇ SI Download", 2500);
+        });
+      };
+      menu.append(b);
+    });
+    main.onclick = () => {
+      if (!dragged) menu.style.display = menu.style.display === "none" ? "flex" : "none";
+    };
+    main.onpointerdown = e => {
+      const start = {x: e.clientX - offset.x, y: e.clientY - offset.y}, from = {x: e.clientX, y: e.clientY};
+      dragged = false;
+      main.setPointerCapture(e.pointerId);
+      main.onpointermove = m => {
+        if (Math.abs(m.clientX - from.x) + Math.abs(m.clientY - from.y) < 5) return;
+        dragged = true;
+        offset = {x: m.clientX - start.x, y: m.clientY - start.y};
+        place();
+      };
+      main.onpointerup = () => {
+        main.onpointermove = null;
+        try { localStorage.setItem("si-offset", JSON.stringify(offset)); } catch {}
+      };
+    };
+    // the site's player must not react to clicks on our button
+    ["click", "dblclick", "mousedown", "mouseup", "keydown", "pointerdown"].forEach(n =>
+      box.addEventListener(n, e => e.stopPropagation()));
+    box.append(main, menu);
+  }
+
+  function place() {
+    if (!video) return;
+    const r = video.getBoundingClientRect();
+    if (!video.isConnected || r.width <= 250 || r.bottom < 40 || r.top > innerHeight) { box.style.display = "none"; return; }
+    box.style.display = "block";
+    const clamp = (v, max) => Math.max(0, Math.min(v, max));
+    box.style.left = clamp(r.left + offset.x, innerWidth - 140) + "px";
+    box.style.top = clamp(r.top + offset.y, innerHeight - 40) + "px";
+  }
+
+  function find() {
+    const area = v => { const r = v.getBoundingClientRect(); return r.bottom > 40 && r.top < innerHeight && r.width > 250 ? r.width * r.height : 0; };
+    video = [...document.querySelectorAll("video")].filter(area).sort((a, b) => area(b) - area(a))[0];
+    if (!video) { if (box) box.style.display = "none"; return; }
+    if (!box) build();
+    const full = document.fullscreenElement;
+    const home = full && full.tagName !== "VIDEO" ? full : document.documentElement;
+    if (box.parentNode !== home) home.append(box);
+    place();
+  }
+  setInterval(find, 1000);
+  addEventListener("scroll", () => box && place(), true);
+  addEventListener("resize", () => box && place());
+  document.addEventListener("fullscreenchange", find);
 })();
 
 // "All videos on this page": only what is on the page right now, nothing remembered from earlier pages
