@@ -27,7 +27,7 @@ def run(core):
     data = os.path.dirname(core.HISTORY)
     settings_file = os.path.join(data, "settings.json")
     settings = {"dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
-                "connections": 8, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
+                "connections": 8, "seed": 0, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
     try:
         with open(settings_file, encoding="utf-8") as f:
             settings.update(json.load(f))
@@ -44,10 +44,13 @@ def run(core):
         core.folder, core.speed[0] = settings["folder"], int(settings["limit"]) * 1024
         downloads.parallel = int(settings["parallel"])
         engine.PARTS = int(settings["connections"])
+        core.seeding[0] = int(settings["seed"])
 
     def start(key, item, cookies):
         os.makedirs(settings["folder"], exist_ok=True)
-        if item["kind"] == "file":
+        if item["kind"] == "torrent":
+            work, args = core.torrent_worker, (key, item["url"], settings["folder"], not item["queued"])
+        elif item["kind"] == "file":
             work, args = core.file_worker, (key, item["url"], item["referer"], settings["folder"])
         else:
             work, args = core.worker, (key, item["url"], item["quality"], item["playlist"],
@@ -87,7 +90,7 @@ def run(core):
         link.grid(row=0, column=1, columnspan=3, padx=8, pady=8, sticky="we")
         try:
             clip = str(root.clipboard_get()).strip()
-            if clip.startswith(("http://", "https://")):
+            if clip.startswith(("http://", "https://", "magnet:?")):
                 link.insert(0, clip)
         except tk.TclError:
             pass
@@ -103,6 +106,11 @@ def run(core):
 
         def accept(later):
             url = str(link.get()).strip()
+            if core.torrent.is_torrent(url):
+                downloads.add(url, "torrent", later)
+                win.destroy()
+                refresh()
+                return
             if not url.startswith(("http://", "https://")):
                 messagebox.showwarning("SI Downloader", "The address must start with http:// or https://", parent=win)
                 return
@@ -119,7 +127,33 @@ def run(core):
         for text, later in [("Download now", False), ("Download later", True)]:
             ttk.Button(buttons, text=text, command=lambda later=later: accept(later)).pack(side="left", padx=4)
         ttk.Button(buttons, text="Cancel", command=win.destroy).pack(side="left", padx=4)
+
+        def browse_torrent():
+            chosen = filedialog.askopenfilename(filetypes=[("Torrent", "*.torrent")], parent=win)
+            if chosen:
+                link.delete(0, "end")
+                link.insert(0, chosen)
+
+        ttk.Button(buttons, text="Open .torrent", command=browse_torrent).pack(side="left", padx=4)
         link.focus_set()
+
+    def choose_files(names, answer, ready):
+        win = tk.Toplevel(root)
+        win.title("Choose files")
+        win.transient(root)
+        box = tk.Listbox(win, selectmode="multiple", width=80, height=min(len(names), 18))
+        box.pack(fill="both", expand=True, padx=8, pady=8)
+        for name in names:
+            box.insert("end", name)
+        box.selection_set(0, "end")
+
+        def reply(picked):
+            answer.append(picked)
+            ready.set()
+            win.destroy()
+
+        win.protocol("WM_DELETE_WINDOW", lambda: reply(None))
+        ttk.Button(win, text="Download", command=lambda: reply(list(box.curselection()))).pack(pady=(0, 8))
 
     def resume():
         for key in selected():
@@ -203,7 +237,8 @@ def run(core):
         entries = {}
         for row, (key, label) in enumerate([("folder", "Save to"), ("limit", "Speed limit KB/s (0 = none)"),
                                             ("connections", "Connections per file (1-16)"),
-                                            ("parallel", "Queue: files at once (1-8)")]):
+                                            ("parallel", "Queue: files at once (1-8)"),
+                                            ("seed", "Torrent: share for minutes after finishing")]):
             ttk.Label(win, text=label).grid(row=row, column=0, padx=8, pady=4, sticky="w")
             entries[key] = ttk.Entry(win, width=45)
             entries[key].insert(0, str(settings[key]))
@@ -216,17 +251,17 @@ def run(core):
                 entries["folder"].insert(0, chosen)
 
         ttk.Button(win, text="Browse", command=browse).grid(row=0, column=2, padx=4)
-        ttk.Label(win, text="Default video quality").grid(row=4, column=0, padx=8, sticky="w")
+        ttk.Label(win, text="Default video quality").grid(row=5, column=0, padx=8, sticky="w")
         quality = ttk.Combobox(win, values=core.QUALITY, state="readonly", width=8)
         quality.set(settings["quality"])
-        quality.grid(row=4, column=1, padx=8, sticky="w")
+        quality.grid(row=5, column=1, padx=8, sticky="w")
         boot = tk.BooleanVar(value=schedule.autostart())
         dark = tk.BooleanVar(value=settings["dark"])
-        ttk.Checkbutton(win, text="Start with Windows", variable=boot).grid(row=5, column=1, sticky="w")
-        ttk.Checkbutton(win, text="Dark mode", variable=dark).grid(row=6, column=1, sticky="w")
+        ttk.Checkbutton(win, text="Start with Windows", variable=boot).grid(row=6, column=1, sticky="w")
+        ttk.Checkbutton(win, text="Dark mode", variable=dark).grid(row=7, column=1, sticky="w")
 
         def ok():
-            numbers = {k: str(entries[k].get()).strip() for k in ("limit", "connections", "parallel")}
+            numbers = {k: str(entries[k].get()).strip() for k in ("limit", "connections", "parallel", "seed")}
             if not (all(v.isdigit() for v in numbers.values()) and 1 <= int(numbers["connections"]) <= 16
                     and 1 <= int(numbers["parallel"]) <= 8):
                 messagebox.showwarning("Options", "Check the numbers", parent=win)
@@ -240,7 +275,7 @@ def run(core):
             paint()
             win.destroy()
 
-        ttk.Button(win, text="OK", command=ok).grid(row=7, column=1, sticky="e", padx=8, pady=8)
+        ttk.Button(win, text="OK", command=ok).grid(row=8, column=1, sticky="e", padx=8, pady=8)
 
     def scheduler():
         s = settings["schedule"]
@@ -356,7 +391,7 @@ def run(core):
         check()
 
     def lock_files():
-        keys = [k for k in selected() if path_of(k)]
+        keys = [k for k in selected() if os.path.isfile(path_of(k))]
         if not keys:
             messagebox.showinfo("Vault", "Select finished downloads first")
             return
@@ -494,6 +529,10 @@ def run(core):
             if job[0] == "add":
                 url, quality, playlist, lang, cookies = (*job[1:], None, None)[:5]
                 downloads.add(url, "video", cookies=cookies, quality=quality, playlist=playlist, lang=lang or "")
+            elif job[0] == "addtorrent":
+                downloads.add(job[1], "torrent")
+            elif job[0] == "choose":
+                choose_files(*job[1:])
             elif job[0] == "addfile":
                 downloads.add(job[1], "file", referer=job[2])
             elif job[0] == "file":

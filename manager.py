@@ -8,11 +8,13 @@ CATEGORIES = {
     "Compressed": "zip rar 7z tar gz bz2 xz iso",
     "Documents": "pdf doc docx xls xlsx ppt pptx txt epub csv",
 }
-FILTERS = ["All downloads", *CATEGORIES, "Other", "Unfinished", "Finished", "Main queue"]
+FILTERS = ["All downloads", *CATEGORIES, "Torrents", "Other", "Unfinished", "Finished", "Main queue"]
 ACTIVE = ("Waiting", "Scheduled", "Downloading")
 
 
 def category(item):
+    if item["kind"] == "torrent":
+        return "Torrents"
     name = item.get("name") or item["url"].split("?")[0]
     ext = os.path.splitext(name)[1].lower().lstrip(".")
     for label, exts in CATEGORIES.items():

@@ -53,6 +53,9 @@ try:
         history = os.path.join(os.environ["APPDATA"], "SI Downloader", "history.json")
         check("ডাউনলোডের হিসাব রাখা হয়েছে", wait(lambda: os.path.exists(history), 30))
         ctx.close()
+    check("টরেন্ট লাইব্রেরি ইনস্টল করা অ্যাপে চালু হয়",
+          subprocess.run([os.path.join(root, "SIDownloader.exe"), "--check-torrent"], timeout=60).returncode == 0)
+    check("টরেন্ট ডাউনলোড কাজ করে", subprocess.run([sys.executable, "test_torrent.py"], timeout=300).returncode == 0)
     time.sleep(3)
     from PIL import ImageGrab
     ImageGrab.grab().save("out/app.png")

@@ -8,13 +8,14 @@ const send = async ({login, ...body}) => {
 api.runtime.onInstalled.addListener(() =>
   api.contextMenus.create({id: "si", title: "Download with SI Downloader", contexts: ["page", "link", "video", "audio"]}));
 api.contextMenus.onClicked.addListener(i => {
+  if (i.linkUrl && i.linkUrl.startsWith("magnet:?")) return send({url: i.linkUrl});
   const src = i.srcUrl && i.srcUrl.startsWith("http") ? i.srcUrl : null;
   send({url: i.linkUrl || src || i.pageUrl, quality: "Best"});
 });
 api.runtime.onMessage.addListener((m, s, reply) => { send(m).then(reply); return true; });
 
 // hand the browser's own downloads to the app; the browser keeps them if the app can't take them
-const big = /\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|gz)$/i;
+const big = /\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|gz|torrent)$/i;
 chrome.downloads.onCreated.addListener(item => chrome.storage.local.get({catch: true}, async set => {
   const url = item.finalUrl || item.url;
   if (!set.catch || item.state !== "in_progress" || item.byExtensionId || !/^https?:/.test(url)) return;

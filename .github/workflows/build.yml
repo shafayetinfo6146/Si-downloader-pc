@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install "yt-dlp[default]" pyinstaller cryptography
+      - run: pip install "yt-dlp[default]" pyinstaller cryptography libtorrent==2.0.15
       - run: pyinstaller --onefile --windowed --name SIDownloader --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
       - name: Get ffmpeg and deno
         shell: pwsh

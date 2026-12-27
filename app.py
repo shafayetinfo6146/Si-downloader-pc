@@ -1,7 +1,7 @@
 import datetime, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import yt_dlp
-import engine
+import engine, torrent
 
 HERE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")  # ffmpeg, deno
@@ -12,6 +12,7 @@ EXT_DIR = os.path.join(os.path.expanduser("~"), "SI Downloader Extension")
 HISTORY = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "SI Downloader", "history.json")
 lock, active = threading.Lock(), set()
 speed = [0]  # bytes per second, 0 = no limit
+seeding = [0]  # minutes to keep sharing a finished torrent
 FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
 jobs, slots, cancelled = queue.Queue(), threading.Semaphore(8), set()
 folder = os.path.join(os.path.expanduser("~"), "Downloads", "SI Downloader")
@@ -218,6 +219,55 @@ def file_worker(key, url, referer, target, at=None):
         jobs.put(("update", key, None, state))
 
 
+def torrent_worker(key, source, target, ask=True):
+    def progress(got, size, rate, note):
+        pct = f"{got * 100 / size:.0f}%" if size else note
+        jobs.put(("meta", key, size, (size - got) / rate if size and rate and note != "Seeding" else None))
+        label = f"{pct} {note}" if size else note
+        jobs.put(("update", key, None, f"{label}  {rate / 1048576:.1f} MB/s"))
+
+    def choose(names):
+        answer, ready = [], threading.Event()
+        jobs.put(("choose", names, answer, ready))
+        while not ready.wait(0.5):
+            if key in cancelled:
+                return None
+        return answer[0]
+
+    claimed = []
+
+    def seen(info_hash):
+        k = "torrent " + info_hash
+        with lock:
+            if k in active:
+                return True
+            active.add(k)
+        claimed.append(k)
+        old = load_history().get(k)
+        return bool(old and os.path.exists(old))
+
+    with slots:
+        try:
+            if key in cancelled:
+                raise engine.Cancelled()
+            info_hash, path = torrent.download(source, target, progress, lambda: key in cancelled,
+                                               lambda: speed[0], choose if ask else None, seen, seeding[0])
+            if path is None:
+                state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
+            else:
+                remember("torrent " + info_hash, path)
+                jobs.put(("file", key, path))
+                state = "Done"
+        except engine.Cancelled:
+            state = "Cancelled"
+        except Exception as e:
+            state = "Failed: " + str(e)[:150]
+        finally:
+            with lock:
+                active.difference_update(claimed)
+        jobs.put(("update", key, None, state))
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # only our browser extension may add downloads, never a web page
@@ -230,8 +280,11 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(min(size, 500000)))
                 url, q = str(data["url"]), data.get("quality", "Best")
                 lang = data.get("lang", "")
-                ok = url.startswith(("http://", "https://")) and q in QUALITY and lang in LANGS
-                if ok and data.get("file"):
+                ok = url.startswith(("http://", "https://", "magnet:?")) and q in QUALITY and lang in LANGS
+                if ok and torrent.is_torrent(url):
+                    torrent.lib()  # refuse when torrents cannot work here
+                    jobs.put(("addtorrent", url))
+                elif ok and data.get("file"):
                     # refuse unless we can really fetch it, so the browser keeps its own download
                     referer = str(data.get("referer", ""))
                     engine.probe(url, referer)
@@ -248,6 +301,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    if "--check-torrent" in sys.argv:
+        torrent.session()
+        return
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
