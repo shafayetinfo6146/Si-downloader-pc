@@ -13,6 +13,7 @@ EXT_DIR = paths.EXTENSION
 HISTORY = os.path.join(paths.DATA, "history.json")
 lock, active = threading.Lock(), set()
 speed = [0]  # bytes per second, 0 = no limit
+limits = {}  # download id -> its own bytes per second
 seeding = [0]  # minutes to keep sharing a finished torrent
 watching = set()  # ids of downloads whose progress window is open
 FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
@@ -24,6 +25,11 @@ class Quiet:
     def debug(self, m): pass
     def warning(self, m): pass
     def error(self, m): pass
+
+
+def cap(key):
+    """The tighter of the overall limit and this download's own; 0 = none."""
+    return min((v for v in (speed[0], limits.get(key.split("#")[0], 0)) if v), default=0)
 
 
 def watched(key):
@@ -174,6 +180,7 @@ def options(quality, playlist, target, hook, lang="", filename=""):
 
 def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, filename=""):
     streams = {}  # video and sound arrive as separate files
+    live = {}  # the running yt-dlp's settings, so a new limit applies at once
 
     def hook(d):
         if key in cancelled:
@@ -187,6 +194,8 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
         parts = f"{d['fragment_index']}/{d['fragment_count']}" if d.get("fragment_count") else ""
         streams[name] = (name, d.get("downloaded_bytes") or 0, total or 0, d.get("speed") or 0, d.get("eta"), parts)
         tell(key, {"streams": list(streams.values())[-50:]})
+        if "params" in live:
+            live["params"]["ratelimit"] = cap(key) or None
     while at and time.time() < at and key not in cancelled:
         time.sleep(1)
     with slots:
@@ -218,13 +227,14 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
                     jobs.put(("file", key, path))
 
             o = options(quality, playlist, target, hook, lang, filename)
-            if speed[0]:
-                o["ratelimit"] = speed[0]
+            if cap(key):
+                o["ratelimit"] = cap(key)
             o["match_filter"], o["post_hooks"] = skip_duplicates, [finished]
             if cookies:
                 o["cookiefile"] = jar = cookie_file(cookies)
             try:
                 with yt_dlp.YoutubeDL(o) as y:
+                    live["params"] = getattr(y, "params", {})
                     y.download([url])
             finally:
                 with lock:
@@ -263,7 +273,7 @@ def file_worker(key, url, referer, target, at=None, filename=""):
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
                 path = engine.download(url, target, progress, lambda: key in cancelled,
-                                       lambda: speed[0], referer,
+                                       lambda: cap(key), referer,
                                        lambda rows: tell(key, {"connections": rows}), filename)
                 remember(k, path)
                 jobs.put(("file", key, path))
@@ -312,7 +322,7 @@ def torrent_worker(key, source, target, ask=True):
             if key in cancelled:
                 raise engine.Cancelled()
             info_hash, path = torrent.download(source, target, progress, lambda: key in cancelled,
-                                               lambda: speed[0], choose if ask else None, seen, seeding[0],
+                                               lambda: cap(key), choose if ask else None, seen, seeding[0],
                                                lambda data: tell(key, data), lambda: watched(key))
             if path is None:
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"

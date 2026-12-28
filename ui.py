@@ -1,7 +1,7 @@
 """The main window."""
-import datetime, json, os, sys, threading, tkinter as tk
+import datetime, json, os, platform, sys, threading, tkinter as tk, urllib.parse, webbrowser
 from tkinter import filedialog, messagebox, simpledialog, ttk
-import engine, manager, paths, progress, schedule, tray, vault
+import engine, manager, paths, progress, rtl, schedule, tray, vault
 import lang as languages
 from lang import tr
 
@@ -19,12 +19,14 @@ def status_text(item):
     if item["status"] == "Failed":
         return tr("Failed") + ": " + item["note"]
     if item["status"] == "Duplicate":
-        return item["note"]
+        return tr("Already downloaded")
     if item["status"] == "Done" and item["note"]:
         return tr("Done") + " " + item["note"]
     return tr(item["status"])
 
 
+AFTER_NAMES = {"nothing": "Nothing", "shutdown": "Shut down", "sleep": "Sleep", "hibernate": "Hibernate",
+               "exit": "Exit"}
 THEMES = ["Same as Windows", "Light", "Dark"]
 SHORTCUTS = [("Ctrl+N / Ctrl+V", "Add URL"), ("Enter", "Open / Progress"), ("Ctrl+R", "Resume"), ("Ctrl+S", "Stop"),
              ("Delete", "Delete"), ("Ctrl+A", "Select all"), ("Ctrl+Up / Ctrl+Down", "Move up / Move down"),
@@ -44,7 +46,8 @@ def windows_is_dark():
 
 
 def keys(win, ok=None):
-    """Esc closes a window; Enter does its main action."""
+    """Esc closes a window; Enter does its main action. Call once the window is built."""
+    rtl.mirror(win)
     win.bind("<Escape>", lambda e: win.destroy())
     if ok:
         win.bind("<Return>", lambda e: ok())
@@ -54,7 +57,7 @@ def run(core):
     data = os.path.dirname(core.HISTORY)
     settings_file = os.path.join(data, "settings.json")
     settings = {"theme": "", "dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
-                "connections": 8, "limit_active_only": False, "language": "en", "seed": 0, "quality": "1080",
+                "connections": 8, "limit_active_only": False, "language": languages.system(), "hidden": [], "seed": 0, "quality": "1080",
                 "show_progress": True, "queues": []}
     try:
         with open(settings_file, encoding="utf-8") as f:
@@ -94,6 +97,7 @@ def run(core):
         except OSError:
             folder = settings["folder"]
             os.makedirs(folder, exist_ok=True)
+        core.limits[item["id"]] = item.get("limit", 0) * 1024
         if item["kind"] == "torrent":
             work, args = core.torrent_worker, (key, item["url"], folder,
                                                not (item["queued"] or item.get("silent")))
@@ -149,7 +153,7 @@ def run(core):
 
     def add_dialog():
         win = tk.Toplevel(root)
-        win.title("Add URL")
+        win.title(tr("Add URL"))
         win.transient(root)
         ttk.Label(win, text=tr("Address")).grid(row=0, column=0, padx=8, pady=8, sticky="w")
         link = ttk.Entry(win, width=60)
@@ -189,7 +193,7 @@ def run(core):
                 added(downloads.add(url, "torrent", later, queue=queue))
                 return
             if not url.startswith(("http://", "https://", "ftp://", "ftps://")):
-                messagebox.showwarning("SI Downloader", "The address must start with http://, https:// or ftp://",
+                messagebox.showwarning("SI Downloader", tr("The address must start with http://, https:// or ftp://"),
                                        parent=win)
                 return
             if core.is_file(url):
@@ -216,7 +220,7 @@ def run(core):
 
     def choose_files(names, answer, ready):
         win = tk.Toplevel(root)
-        win.title("Choose files")
+        win.title(tr("Choose files"))
         win.transient(root)
         box = tk.Listbox(win, selectmode="multiple", width=80, height=min(len(names), 18))
         box.pack(fill="both", expand=True, padx=8, pady=8)
@@ -234,6 +238,7 @@ def run(core):
         win.bind("<Escape>", lambda e: reply(None))
         win.bind("<Return>", lambda e: reply(list(box.curselection())))
         box.focus_set()
+        rtl.mirror(win)
 
     def resume():
         for key in selected():
@@ -251,7 +256,7 @@ def run(core):
 
     def remove():
         keys = selected()
-        if keys and messagebox.askyesno("SI Downloader", f"Remove {len(keys)} from the list? Files stay on the PC."):
+        if keys and messagebox.askyesno("SI Downloader", tr("Remove {n} from the list? Files stay on the PC.").format(n=len(keys))):
             for key in keys:
                 downloads.remove(key)
             refresh()
@@ -317,8 +322,14 @@ def run(core):
             return
         core.watching.add(key)
         windows[key] = progress.Window(root, item, lambda k: (downloads.stop(k), refresh()),
-                                       lambda k: (downloads.start(k), refresh()), closed)
+                                       lambda k: (downloads.start(k), refresh()), closed, set_limit)
         update_window(key)
+
+    def set_limit(key, kbs):
+        item = downloads.get(key)
+        if item:
+            item["limit"], core.limits[key] = kbs, kbs * 1024
+            downloads.save()
 
     def popup_progress(item):
         if settings["show_progress"]:
@@ -366,7 +377,7 @@ def run(core):
 
     def options():
         win = tk.Toplevel(root)
-        win.title("Options")
+        win.title(tr("Options"))
         win.transient(root)
         entries = {}
         for row, (key, label) in enumerate([("folder", "Save to"), ("limit", "Speed limit KB/s (0 = none)"),
@@ -400,7 +411,7 @@ def run(core):
             row=9, column=1, sticky="w")
 
         ttk.Label(win, text=tr("Language (after restart)")).grid(row=8, column=0, padx=8, sticky="w")
-        language = ttk.Combobox(win, values=list(languages.NAMES.values()), state="readonly", width=10)
+        language = ttk.Combobox(win, values=list(languages.NAMES.values()), state="readonly", width=18)
         language.set(languages.NAMES[settings["language"]])
         language.grid(row=8, column=1, padx=8, sticky="w")
 
@@ -410,7 +421,7 @@ def run(core):
             numbers = {k: str(entries[k].get()).strip() for k in ("limit", "connections", "parallel", "seed")}
             if not (all(v.isdigit() for v in numbers.values()) and 1 <= int(numbers["connections"]) <= 16
                     and 1 <= int(numbers["parallel"]) <= 8):
-                messagebox.showwarning("Options", "Check the numbers", parent=win)
+                messagebox.showwarning(tr("Options"), tr("Check the numbers"), parent=win)
                 return
             settings.update({k: int(v) for k, v in numbers.items()})
             settings.update(folder=str(entries["folder"].get()).strip() or settings["folder"],
@@ -450,7 +461,7 @@ def run(core):
         pick.bind("<<ComboboxSelected>>", switch)
         on = tk.BooleanVar(value=s["on"])
         repeat = tk.StringVar(value=s["repeat"])
-        ttk.Checkbutton(win, text="Use the schedule", variable=on).grid(row=0, column=0, padx=8, pady=6, sticky="w")
+        ttk.Checkbutton(win, text=tr("Use the schedule"), variable=on).grid(row=0, column=0, padx=8, pady=6, sticky="w")
         entries = {}
         for row, (key, label) in enumerate([("start", "Start download at (HH:MM)"),
                                             ("stop", "Stop download at (empty = never)"),
@@ -461,15 +472,15 @@ def run(core):
             entries[key].grid(row=row, column=1, padx=8, sticky="w")
         how = ttk.Frame(win, padding=8)
         how.grid(row=4, column=0, columnspan=2, sticky="w")
-        ttk.Radiobutton(how, text="Daily on:", variable=repeat, value="daily").pack(side="left")
+        ttk.Radiobutton(how, text=tr("Daily on:"), variable=repeat, value="daily").pack(side="left")
         days = []
         for n, name in enumerate("Mon Tue Wed Thu Fri Sat Sun".split()):
             days.append(tk.BooleanVar(value=n in s["days"]))
-            ttk.Checkbutton(how, text=name, variable=days[n]).pack(side="left")
-        ttk.Radiobutton(how, text="Once", variable=repeat, value="once").pack(side="left", padx=8)
-        ttk.Label(win, text="When the queue finishes").grid(row=5, column=0, padx=8, sticky="w")
-        after = ttk.Combobox(win, values=schedule.AFTER, state="readonly", width=12)
-        after.set(s["after"])
+            ttk.Checkbutton(how, text=tr(name), variable=days[n]).pack(side="left")
+        ttk.Radiobutton(how, text=tr("Once"), variable=repeat, value="once").pack(side="left", padx=8)
+        ttk.Label(win, text=tr("When the queue finishes")).grid(row=5, column=0, padx=8, sticky="w")
+        after = ttk.Combobox(win, values=[tr(AFTER_NAMES[a]) for a in schedule.AFTER], state="readonly", width=16)
+        after.set(tr(AFTER_NAMES[s["after"]]))
         after.grid(row=5, column=1, padx=8, sticky="w")
 
         ttk.Label(win, text=tr("Queue: files at once (1-8)")).grid(row=6, column=0, padx=8, sticky="w")
@@ -479,7 +490,7 @@ def run(core):
 
         def apply():
             number = str(at_once.get()).strip()
-            new = {**schedule.DEFAULT, "on": bool(on.get()), "repeat": str(repeat.get()), "after": str(after.get()),
+            new = {**schedule.DEFAULT, "on": bool(on.get()), "repeat": str(repeat.get()), "after": next((a for a in schedule.AFTER if tr(AFTER_NAMES[a]) == str(after.get())), str(after.get())),
                    "days": [n for n, v in enumerate(days) if v.get()], "fired": {},
                    **{k: str(e.get()).strip() for k, e in entries.items()}}
             try:
@@ -487,7 +498,7 @@ def run(core):
                 if not (number.isdigit() and 1 <= int(number) <= 8):
                     raise ValueError("files at once")
             except ValueError:
-                messagebox.showwarning("Scheduler", "Check the times, the date and the days", parent=win)
+                messagebox.showwarning(tr("Scheduler"), tr("Check the times, the date and the days"), parent=win)
                 return
             queue["schedule"], queue["parallel"] = new, int(number)
             if queue["name"] == manager.MAIN:
@@ -504,7 +515,7 @@ def run(core):
         if action == "nothing":
             return
         win = tk.Toplevel(root)
-        win.title("Queue finished")
+        win.title(tr("Queue finished"))
         win.attributes("-topmost", True)
         text = ttk.Label(win, padding=16)
         text.pack()
@@ -518,7 +529,7 @@ def run(core):
             if stopped[0]:
                 return
             if left[0] > 0 and not downloads.busy():
-                text.configure(text=f"{action.title()} in {left[0]} seconds")
+                text.configure(text=tr("{action} in {n} seconds").format(action=tr(AFTER_NAMES[action]), n=left[0]))
                 left[0] -= 1
                 root.after(1000, count)
                 return
@@ -532,19 +543,20 @@ def run(core):
 
         win.protocol("WM_DELETE_WINDOW", cancel)
         ttk.Button(win, text=tr("Cancel"), command=cancel).pack(pady=8)
+        rtl.mirror(win)
         count()
 
     def ask_password():
         new = not vault.exists()
-        pw = simpledialog.askstring("Vault", "New password (if forgotten, files are lost):" if new
-                                    else "Vault password:", show="*", parent=root)
+        pw = simpledialog.askstring(tr("Vault"), tr("New password (if forgotten, files are lost):") if new
+                                    else tr("Vault password:"), show="*", parent=root)
         if not pw:
             return None
-        if new and pw != simpledialog.askstring("Vault", "Type it again:", show="*", parent=root):
-            messagebox.showerror("Vault", "Passwords do not match")
+        if new and pw != simpledialog.askstring(tr("Vault"), tr("Type it again:"), show="*", parent=root):
+            messagebox.showerror(tr("Vault"), tr("Passwords do not match"))
             return None
         if not vault.unlock(pw):
-            messagebox.showerror("Vault", "Wrong password")
+            messagebox.showerror(tr("Vault"), tr("Wrong password"))
             return None
         return pw
 
@@ -571,7 +583,7 @@ def run(core):
     def lock_files():
         keys = [k for k in selected() if os.path.isfile(path_of(k))]
         if not keys:
-            messagebox.showinfo("Vault", "Select finished downloads first")
+            messagebox.showinfo(tr("Vault"), tr("Select finished downloads first"))
             return
         pw = ask_password()
         if not pw:
@@ -591,7 +603,7 @@ def run(core):
         if not pw:
             return
         win = tk.Toplevel(root)
-        win.title("Vault")
+        win.title(tr("Vault"))
         win.geometry("520x300")
         names = tk.Listbox(win, selectmode="extended")
         names.pack(fill="both", expand=True, padx=8, pady=8)
@@ -610,12 +622,18 @@ def run(core):
                 in_background(lambda path=path: vault.restore(path, pw, settings["folder"]),
                               lambda out, path=path: core.moved(path, out))
 
-        ttk.Button(win, text="Move back to downloads", command=take_out).pack(pady=(0, 8))
+        ttk.Button(win, text=tr("Move back to downloads"), command=take_out).pack(pady=(0, 8))
         keys(win, take_out)
         names.focus_set()
 
     def about():
-        messagebox.showinfo("SI Downloader", "SI Downloader\n© 2026 shafayetinfo6146")
+        messagebox.showinfo("SI Downloader", f"SI Downloader {paths.VERSION}\n© 2026 shafayetinfo6146")
+
+    def report_problem():
+        """A new GitHub issue with the version and system already filled in."""
+        facts = f"\n\n---\nSI Downloader {paths.VERSION}\n{platform.platform()}\nLanguage: {settings['language']}"
+        webbrowser.open("https://github.com/shafayetinfo6146/Si-downloader-pc/issues/new?body="
+                        + urllib.parse.quote(facts))
 
     def shortcuts():
         messagebox.showinfo(tr("Keyboard shortcuts"), "\n".join(f"{k}:  {tr(what)}" for k, what in SHORTCUTS))
@@ -628,13 +646,52 @@ def run(core):
         ("Downloads", [("Stop all", stop_all), ("Start queue", start_queue), ("Stop queue", stop_queue),
                        ("New queue", new_queue), ("Delete queue", delete_queue),
                        ("Remove finished", remove_finished), ("Vault", open_vault), ("Scheduler", scheduler), ("Options", options)]),
-        ("Help", [("Add to browser", add_extension), ("Keyboard shortcuts", shortcuts), ("About", about)]),
+        ("Help", [("Add to browser", add_extension), ("Keyboard shortcuts", shortcuts), ("Report a problem", report_problem),
+                  ("About", about)]),
     ]:
         menu = tk.Menu(bar, tearoff=0)
         for text, command in entries:
             menu.add_command(label=tr(text), command=command)
         bar.add_cascade(label=tr(title), menu=menu,  # Alt+letter opens it
                         underline=0 if settings["language"] == "en" else -1)
+
+    shown = {name: tk.BooleanVar(value=name not in settings["hidden"])
+             for name in ["Toolbar", "Categories", "Status bar", *[c[0] for c in COLUMNS[1:]]]}
+
+    def toggle():
+        settings["hidden"] = [name for name, var in shown.items() if not var.get()]
+        save_settings()
+        apply_view()
+
+    def set_theme():
+        settings["theme"] = str(theme_var.get())
+        save_settings()
+        paint()
+
+    def set_language():
+        settings["language"] = str(language_var.get())
+        save_settings()
+        messagebox.showinfo("SI Downloader", languages.tr_in(settings["language"],
+                                                             "Restart the app to change the language."))
+
+    view_menu = tk.Menu(bar, tearoff=0)
+    for name in ("Toolbar", "Categories", "Status bar"):
+        view_menu.add_checkbutton(label=tr(name), variable=shown[name], command=toggle)
+    columns_menu = tk.Menu(view_menu, tearoff=0)
+    for key, title, _ in COLUMNS[1:]:
+        columns_menu.add_checkbutton(label=tr(title), variable=shown[key], command=toggle)
+    view_menu.add_cascade(label=tr("Columns"), menu=columns_menu)
+    theme_var = tk.StringVar(value=settings["theme"])
+    theme_menu = tk.Menu(view_menu, tearoff=0)
+    for name in THEMES:
+        theme_menu.add_radiobutton(label=tr(name), value=name, variable=theme_var, command=set_theme)
+    view_menu.add_cascade(label=tr("Theme"), menu=theme_menu)
+    language_var = tk.StringVar(value=settings["language"])
+    language_menu = tk.Menu(view_menu, tearoff=0)
+    for code, name in languages.NAMES.items():
+        language_menu.add_radiobutton(label=name, value=code, variable=language_var, command=set_language)
+    view_menu.add_cascade(label=tr("Language"), menu=language_menu)
+    bar.insert_cascade(2, label=tr("View"), menu=view_menu, underline=0 if settings["language"] == "en" else -1)
     root.configure(menu=bar)
 
     tools = ttk.Frame(root, padding=6)
@@ -674,15 +731,33 @@ def run(core):
     table.pack(side="left", fill="both", expand=True, padx=(6, 0))
     status = ttk.Label(root, padding=(8, 2))
     status.pack(fill="x")
+    rtl.mirror(root)
+
+    def apply_view():
+        """Shows or hides the parts picked in the View menu."""
+        for part in (tools, body, status):
+            part.pack_forget()
+        if "Toolbar" not in settings["hidden"]:
+            tools.pack(fill="x")
+        body.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        if "Status bar" not in settings["hidden"]:
+            status.pack(fill="x")
+        side.pack_forget()
+        if "Categories" not in settings["hidden"]:
+            side.pack(side="right" if rtl.on() else "left", fill="y", before=scroll)
+        columns = [c[0] for c in COLUMNS if c[0] not in settings["hidden"]]
+        table.configure(displaycolumns=columns[::-1] if rtl.on() else columns)
+
+    apply_view()
 
     def refresh():
-        shown = [i for i in downloads.items if manager.matches(i, view[0])]
-        ids = [i["id"] for i in shown]
+        rows = [i for i in downloads.items if manager.matches(i, view[0])]
+        ids = [i["id"] for i in rows]
         for row in table.get_children():
             if row not in ids:
                 table.delete(row)
         order = [q["name"] for q in settings["queues"]]
-        for n, item in enumerate(shown):
+        for n, item in enumerate(rows):
             mark = "" if not item["queued"] else "●" if len(order) == 1 or manager.queue_of(item) not in order \
                 else str(order.index(manager.queue_of(item)) + 1)
             values = (item["name"] or progress.hidden(item["url"]), mark, size_text(item["size"]),
@@ -692,7 +767,8 @@ def run(core):
             else:
                 table.insert("", "end", iid=item["id"], values=values)
             table.move(item["id"], "", n)
-        status.configure(text=f"{len(shown)} downloads" + ("   Queue running: " + ", ".join(tr(n) for n in downloads.on) if downloads.on else ""))
+        running = "   " + tr("Queue running") + ": " + ", ".join(tr(n) for n in downloads.on) if downloads.on else ""
+        status.configure(text=tr("{n} downloads").format(n=len(rows)) + running)
 
     def choose_view(_=None):
         picked = side.selection()

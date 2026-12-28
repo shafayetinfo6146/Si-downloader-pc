@@ -88,9 +88,21 @@ try:
           subprocess.run([sys.executable, "test_windows.py"], timeout=300).returncode == 0)
     check("FTP ডাউনলোড আর কমান্ডের সুইচ কাজ করে",
           subprocess.run([sys.executable, "test_tools.py"], timeout=300).returncode == 0)
+    check("১৮টা ভাষার সব লেখা আছে", subprocess.run([sys.executable, "test_lang.py"], timeout=60).returncode == 0)
     time.sleep(3)
     from PIL import ImageGrab
     ImageGrab.grab().save("out/app.png")
+    app.kill()
+    app.wait(timeout=30)
+    import json
+    chosen = os.path.join(os.environ["APPDATA"], "SI Downloader", "settings.json")
+    settings = json.load(open(chosen, encoding="utf-8")) if os.path.exists(chosen) else {}
+    json.dump({**settings, "language": "ar"}, open(chosen, "w", encoding="utf-8"))
+    app = subprocess.Popen([os.path.join(root, "SIDownloader.exe")])
+    alive = wait(port_open, 60) and subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=90).returncode == 0
+    check("আরবি ভাষায় ডান-থেকে-বাম চেহারায় অ্যাপ চলে", alive)
+    time.sleep(3)
+    ImageGrab.grab().save("out/rtl.png")
 except BaseException as e:
     if not isinstance(e, SystemExit):
         report.append("❌ " + (str(e).splitlines() or [type(e).__name__])[0][:200])

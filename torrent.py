@@ -93,7 +93,7 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
         report()
         if stopped():
             raise engine.Cancelled()
-        ses.apply_settings({"download_rate_limit": int(limit())})
+        handle.set_download_limit(int(limit()) or -1)
         status = handle.status()
         if status.errc.value():
             raise OSError(status.errc.message())

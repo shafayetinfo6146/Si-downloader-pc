@@ -83,4 +83,8 @@ assert add["silent"] and add["quit"] and not add["popup"] and not add["later"] a
 assert app.is_file("ftp://h/readme") and not app.is_file("http://h/watch")
 o = app.options("1080", False, "t", None, "", "100% mine.mp4")
 assert o["outtmpl"].endswith("100%% mine.%(ext)s")
+app.speed[0], app.limits["a"] = 0, 2048
+assert app.cap("a#1") == 2048 and app.cap("b#1") == 0
+app.speed[0] = 1024
+assert app.cap("a#1") == 1024
 print("switches ok")

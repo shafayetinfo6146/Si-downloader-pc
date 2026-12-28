@@ -126,6 +126,7 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
     got = [size - sum(b - a for a, b in todo) if ranged else 0]
     waiting = [p for p in todo if not size or p[0] < p[1]]
     began, fresh = time.time(), [0]
+    pace = [0, began, 0]  # the limit in force, since when, and the bytes before that
     count = parts if ranged else 1
     lines = [{"got": 0, "piece": None, "mark": 0, "when": began} for _ in range(count)]
 
@@ -173,8 +174,11 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
                     line["got"] += len(data)
                 if ranged and piece[0] >= piece[1]:
                     return
-                if limit():
-                    time.sleep(max(0, min(fresh[0] / limit() - (time.time() - began), 2)))
+                most = limit()
+                if most != pace[0]:  # changed while running: measure from now
+                    pace[:] = [most, time.time(), fresh[0]]
+                if most:
+                    time.sleep(max(0, min((fresh[0] - pace[2]) / most - (time.time() - pace[1]), 2)))
 
     def work(line):
         while not errors and not stopped():

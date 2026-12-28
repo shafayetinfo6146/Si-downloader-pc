@@ -2,6 +2,7 @@
 import re, tkinter as tk
 from tkinter import ttk
 from lang import tr
+import rtl
 
 
 def hidden(url):
@@ -50,14 +51,14 @@ KINDS = {"file": ["connections"], "video": ["streams"], "torrent": ["files", "pe
 
 
 class Window:
-    def __init__(self, root, item, pause, resume, closed):
+    def __init__(self, root, item, pause, resume, closed, set_limit=lambda key, kbs: None):
         self.key, self.closed, self.seen_running, self.pieces = item["id"], closed, False, None
         self.top = tk.Toplevel(root)
         self.top.title(tr("Progress") + " - SI Downloader")
         # come up in front, also over the browser, without staying there
         self.top.attributes("-topmost", True)
         self.top.after(600, lambda: self.top.winfo_exists() and self.top.attributes("-topmost", False))
-        self.top.geometry("600x420")
+        self.top.geometry("600x460")
         self.top.protocol("WM_DELETE_WINDOW", self.close)
         self.top.bind("<Escape>", lambda e: self.close())
         head = ttk.Frame(self.top, padding=8)
@@ -70,6 +71,20 @@ class Window:
         self.summary.pack(anchor="w", pady=4)
         self.bar = ttk.Progressbar(head, maximum=100)
         self.bar.pack(fill="x")
+        own = ttk.Frame(head)
+        own.pack(anchor="w", pady=(6, 0))
+        ttk.Label(own, text=tr("Speed limit KB/s (0 = none)")).pack(side="left")
+        number = ttk.Entry(own, width=8)
+        number.insert(0, str(item.get("limit", 0)))
+        number.pack(side="left", padx=6)
+
+        def apply_limit(_=None):
+            text = str(number.get()).strip()
+            if text.isdigit():
+                set_limit(self.key, int(text))
+
+        number.bind("<Return>", apply_limit)
+        ttk.Button(own, text=tr("Set"), command=apply_limit).pack(side="left")
         buttons = ttk.Frame(self.top, padding=8)
         buttons.pack(side="bottom", fill="x")
         ttk.Button(buttons, text=tr("Close"), command=self.close).pack(side="right", padx=4)
@@ -95,6 +110,7 @@ class Window:
         if item["kind"] == "torrent":
             self.map = tk.Canvas(book, height=200, background="#dddddd", highlightthickness=0)
             book.add(self.map, text=tr("Pieces"))
+        rtl.mirror(self.top)
 
     def close(self):
         self.top.destroy()
