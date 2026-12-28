@@ -3,6 +3,7 @@ from tkinter import ttk
 import lang
 
 FLIP = {"left": "right", "right": "left"}
+ANCHORS = {"w": "e", "e": "w", "nw": "ne", "ne": "nw", "sw": "se", "se": "sw"}  # "center" stays
 
 
 def on():
@@ -21,7 +22,7 @@ def _flip(widget):
         if manager == "pack":
             info = child.pack_info()
             child.pack_configure(side=FLIP.get(str(info["side"]), info["side"]),
-                                 anchor=str(info["anchor"]).translate(str.maketrans("ew", "we")))
+                                 anchor=ANCHORS.get(str(info["anchor"]), str(info["anchor"])))
         elif manager == "grid":
             grid.append((child, child.grid_info()))
         if isinstance(child, ttk.Treeview):

@@ -76,6 +76,25 @@ for n, (kind, detail) in enumerate(samples.items()):
 for _ in range(10):
     root.update()
     time.sleep(0.2)
+# right-to-left flips packed and gridded windows without upsetting Tk
+import lang, rtl
+from tkinter import ttk
+lang.current[0] = "ar"
+mirrored = progress.Window(root, {**item, "kind": "torrent"}, lambda k: None, lambda k: None, lambda k: None)
+mirrored.show(item, "50%", samples["torrent"])
+form = tk.Toplevel(root)
+label, box = ttk.Label(form, text="a"), ttk.Entry(form)
+label.grid(row=0, column=0, sticky="w")
+box.grid(row=0, column=1, columnspan=2)
+centred = ttk.Label(form, text="c")
+centred.grid(row=1, column=0)
+rtl.mirror(form)
+assert int(label.grid_info()["column"]) == 2 and int(box.grid_info()["column"]) == 0
+assert str(label.grid_info()["sticky"]) == "e"
+root.update()
+mirrored.top.destroy()
+form.destroy()
+lang.current[0] = "en"
 if os.path.isdir("out"):
     ImageGrab.grab().save("out/progress.png")
 root.destroy()
