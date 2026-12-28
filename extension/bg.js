@@ -6,7 +6,7 @@ const send = async ({login, ...body}) => {
     .then(r => r.ok).catch(() => false);
 };
 api.runtime.onInstalled.addListener(() =>
-  api.contextMenus.create({id: "si", title: "Download with SI Downloader", contexts: ["page", "link", "video", "audio"]}));
+  api.contextMenus.create({id: "si", title: chrome.i18n.getMessage("menu"), contexts: ["page", "link", "video", "audio"]}));
 api.contextMenus.onClicked.addListener(i => {
   if (i.linkUrl && i.linkUrl.startsWith("magnet:?")) return send({url: i.linkUrl});
   const src = i.srcUrl && i.srcUrl.startsWith("http") ? i.srcUrl : null;

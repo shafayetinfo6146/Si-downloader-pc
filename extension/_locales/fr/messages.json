@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Audio"
+ },
+ "playlist": {
+  "message": "Playlist"
+ },
+ "login": {
+  "message": "Utiliser ma connexion"
+ },
+ "page": {
+  "message": "Télécharger cette page"
+ },
+ "all": {
+  "message": "Toutes les vidéos de la page"
+ },
+ "catch": {
+  "message": "Intercepter les téléchargements"
+ },
+ "selected": {
+  "message": "Télécharger la sélection"
+ },
+ "openApp": {
+  "message": "Ouvrez d'abord l'application SI Downloader"
+ },
+ "added": {
+  "message": "Ajouté"
+ },
+ "scrolling": {
+  "message": "Défilement de la page pour trouver les vidéos..."
+ },
+ "reload": {
+  "message": "Rechargez la page puis réessayez"
+ },
+ "found": {
+  "message": "$N$ trouvées",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Aucune vidéo sur cette page"
+ },
+ "addedCount": {
+  "message": "$N$ ajoutées",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Ouvrez l'appli SI"
+ },
+ "menu": {
+  "message": "Télécharger avec SI Downloader"
+ }
+}

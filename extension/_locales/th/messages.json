@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "เสียง"
+ },
+ "playlist": {
+  "message": "เพลย์ลิสต์"
+ },
+ "login": {
+  "message": "ใช้การเข้าสู่ระบบของฉัน"
+ },
+ "page": {
+  "message": "ดาวน์โหลดหน้านี้"
+ },
+ "all": {
+  "message": "วิดีโอทั้งหมดในหน้า"
+ },
+ "catch": {
+  "message": "รับการดาวน์โหลดจากเบราว์เซอร์"
+ },
+ "selected": {
+  "message": "ดาวน์โหลดที่เลือก"
+ },
+ "openApp": {
+  "message": "เปิดแอป SI Downloader ก่อน"
+ },
+ "added": {
+  "message": "เพิ่มแล้ว"
+ },
+ "scrolling": {
+  "message": "กำลังเลื่อนหน้าเพื่อหาวิดีโอ..."
+ },
+ "reload": {
+  "message": "โหลดหน้าใหม่แล้วลองอีกครั้ง"
+ },
+ "found": {
+  "message": "พบ $N$ รายการ",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "ไม่พบวิดีโอในหน้านี้"
+ },
+ "addedCount": {
+  "message": "เพิ่มแล้ว $N$ รายการ",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "เปิดแอป SI"
+ },
+ "menu": {
+  "message": "ดาวน์โหลดด้วย SI Downloader"
+ }
+}

@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "음성"
+ },
+ "playlist": {
+  "message": "재생목록"
+ },
+ "login": {
+  "message": "내 로그인 사용"
+ },
+ "page": {
+  "message": "이 페이지 받기"
+ },
+ "all": {
+  "message": "페이지의 모든 동영상"
+ },
+ "catch": {
+  "message": "브라우저 다운로드 가로채기"
+ },
+ "selected": {
+  "message": "선택 항목 받기"
+ },
+ "openApp": {
+  "message": "먼저 SI Downloader 앱을 여세요"
+ },
+ "added": {
+  "message": "추가됨"
+ },
+ "scrolling": {
+  "message": "동영상을 찾으려고 스크롤하는 중..."
+ },
+ "reload": {
+  "message": "페이지를 새로 고친 뒤 다시 시도하세요"
+ },
+ "found": {
+  "message": "$N$개 찾음",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "이 페이지에 동영상이 없습니다"
+ },
+ "addedCount": {
+  "message": "$N$개 추가됨",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI 앱을 여세요"
+ },
+ "menu": {
+  "message": "SI Downloader로 받기"
+ }
+}

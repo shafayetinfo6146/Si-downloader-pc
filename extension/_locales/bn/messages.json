@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "অডিও"
+ },
+ "playlist": {
+  "message": "প্লেলিস্ট"
+ },
+ "login": {
+  "message": "আমার লগইন ব্যবহার করো"
+ },
+ "page": {
+  "message": "এই পেজ নামান"
+ },
+ "all": {
+  "message": "পেজের সব ভিডিও"
+ },
+ "catch": {
+  "message": "ব্রাউজারের ডাউনলোড ধরো"
+ },
+ "selected": {
+  "message": "বাছাইগুলো নামান"
+ },
+ "openApp": {
+  "message": "আগে SI Downloader অ্যাপ খুলুন"
+ },
+ "added": {
+  "message": "যোগ হয়েছে"
+ },
+ "scrolling": {
+  "message": "ভিডিও খুঁজতে পেজ স্ক্রল হচ্ছে..."
+ },
+ "reload": {
+  "message": "পেজ রিলোড করে আবার চেষ্টা করুন"
+ },
+ "found": {
+  "message": "$N$টা পাওয়া গেছে",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "এই পেজে ভিডিও পাওয়া যায়নি"
+ },
+ "addedCount": {
+  "message": "$N$টা যোগ হয়েছে",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI অ্যাপ খুলুন"
+ },
+ "menu": {
+  "message": "SI Downloader দিয়ে নামান"
+ }
+}

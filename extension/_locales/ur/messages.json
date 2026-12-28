@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "آڈیو"
+ },
+ "playlist": {
+  "message": "پلے لسٹ"
+ },
+ "login": {
+  "message": "میرا لاگ ان استعمال کریں"
+ },
+ "page": {
+  "message": "یہ صفحہ ڈاؤن لوڈ کریں"
+ },
+ "all": {
+  "message": "صفحے کی تمام ویڈیوز"
+ },
+ "catch": {
+  "message": "براؤزر کے ڈاؤن لوڈ پکڑیں"
+ },
+ "selected": {
+  "message": "منتخب ڈاؤن لوڈ کریں"
+ },
+ "openApp": {
+  "message": "پہلے SI Downloader ایپ کھولیں"
+ },
+ "added": {
+  "message": "شامل ہو گیا"
+ },
+ "scrolling": {
+  "message": "ویڈیوز ڈھونڈنے کے لیے صفحہ سکرول ہو رہا ہے..."
+ },
+ "reload": {
+  "message": "صفحہ دوبارہ لوڈ کر کے کوشش کریں"
+ },
+ "found": {
+  "message": "$N$ ملیں",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "اس صفحے پر کوئی ویڈیو نہیں ملی"
+ },
+ "addedCount": {
+  "message": "$N$ شامل ہوئیں",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI ایپ کھولیں"
+ },
+ "menu": {
+  "message": "SI Downloader سے ڈاؤن لوڈ کریں"
+ }
+}

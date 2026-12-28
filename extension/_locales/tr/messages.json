@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Ses"
+ },
+ "playlist": {
+  "message": "Oynatma listesi"
+ },
+ "login": {
+  "message": "Oturumumu kullan"
+ },
+ "page": {
+  "message": "Bu sayfayı indir"
+ },
+ "all": {
+  "message": "Sayfadaki tüm videolar"
+ },
+ "catch": {
+  "message": "Tarayıcı indirmelerini yakala"
+ },
+ "selected": {
+  "message": "Seçilenleri indir"
+ },
+ "openApp": {
+  "message": "Önce SI Downloader uygulamasını açın"
+ },
+ "added": {
+  "message": "Eklendi"
+ },
+ "scrolling": {
+  "message": "Videolar için sayfa kaydırılıyor..."
+ },
+ "reload": {
+  "message": "Sayfayı yenileyip tekrar deneyin"
+ },
+ "found": {
+  "message": "$N$ bulundu",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Bu sayfada video yok"
+ },
+ "addedCount": {
+  "message": "$N$ eklendi",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI uygulamasını açın"
+ },
+ "menu": {
+  "message": "SI Downloader ile indir"
+ }
+}

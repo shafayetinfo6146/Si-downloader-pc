@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "音轨"
+ },
+ "playlist": {
+  "message": "播放列表"
+ },
+ "login": {
+  "message": "使用我的登录状态"
+ },
+ "page": {
+  "message": "下载本页"
+ },
+ "all": {
+  "message": "页面上的所有视频"
+ },
+ "catch": {
+  "message": "接管浏览器下载"
+ },
+ "selected": {
+  "message": "下载所选"
+ },
+ "openApp": {
+  "message": "请先打开 SI Downloader 程序"
+ },
+ "added": {
+  "message": "已添加"
+ },
+ "scrolling": {
+  "message": "正在滚动页面查找视频……"
+ },
+ "reload": {
+  "message": "请刷新页面后重试"
+ },
+ "found": {
+  "message": "找到 $N$ 个",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "本页没有找到视频"
+ },
+ "addedCount": {
+  "message": "已添加 $N$ 个",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "请打开 SI 程序"
+ },
+ "menu": {
+  "message": "用 SI Downloader 下载"
+ }
+}

@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Audio"
+ },
+ "playlist": {
+  "message": "Senarai main"
+ },
+ "login": {
+  "message": "Guna log masuk saya"
+ },
+ "page": {
+  "message": "Muat turun halaman ini"
+ },
+ "all": {
+  "message": "Semua video di halaman"
+ },
+ "catch": {
+  "message": "Tangkap muat turun pelayar"
+ },
+ "selected": {
+  "message": "Muat turun pilihan"
+ },
+ "openApp": {
+  "message": "Buka aplikasi SI Downloader dahulu"
+ },
+ "added": {
+  "message": "Ditambah"
+ },
+ "scrolling": {
+  "message": "Menatal halaman untuk mencari video..."
+ },
+ "reload": {
+  "message": "Muat semula halaman dan cuba lagi"
+ },
+ "found": {
+  "message": "$N$ ditemui",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Tiada video di halaman ini"
+ },
+ "addedCount": {
+  "message": "$N$ ditambah",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Buka aplikasi SI"
+ },
+ "menu": {
+  "message": "Muat turun dengan SI Downloader"
+ }
+}

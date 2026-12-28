@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Audio"
+ },
+ "playlist": {
+  "message": "Afspeellijst"
+ },
+ "login": {
+  "message": "Mijn login gebruiken"
+ },
+ "page": {
+  "message": "Deze pagina downloaden"
+ },
+ "all": {
+  "message": "Alle video's op de pagina"
+ },
+ "catch": {
+  "message": "Browserdownloads overnemen"
+ },
+ "selected": {
+  "message": "Selectie downloaden"
+ },
+ "openApp": {
+  "message": "Open eerst de app SI Downloader"
+ },
+ "added": {
+  "message": "Toegevoegd"
+ },
+ "scrolling": {
+  "message": "Pagina wordt gescrold om video's te zoeken..."
+ },
+ "reload": {
+  "message": "Herlaad de pagina en probeer opnieuw"
+ },
+ "found": {
+  "message": "$N$ gevonden",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Geen video's op deze pagina"
+ },
+ "addedCount": {
+  "message": "$N$ toegevoegd",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Open de SI-app"
+ },
+ "menu": {
+  "message": "Downloaden met SI Downloader"
+ }
+}

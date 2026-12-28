@@ -6,6 +6,8 @@ vault.DIR = paths.VAULT
 
 HERE = paths.HERE
 os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")  # ffmpeg, deno
+if sys.platform == "darwin":  # programs started from Finder do not see Homebrew's folders
+    os.environ["PATH"] += os.pathsep + "/opt/homebrew/bin" + os.pathsep + "/usr/local/bin"
 PORT = paths.PORT
 QUALITY = ["Best", "1080", "720", "480", "360", "240", "144", "MP3"]
 LANGS = ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"]  # "" = the video's own audio

@@ -88,7 +88,7 @@ try:
           subprocess.run([sys.executable, "test_windows.py"], timeout=300).returncode == 0)
     check("FTP ডাউনলোড আর কমান্ডের সুইচ কাজ করে",
           subprocess.run([sys.executable, "test_tools.py"], timeout=300).returncode == 0)
-    check("১৮টা ভাষার সব লেখা আছে", subprocess.run([sys.executable, "test_lang.py"], timeout=60).returncode == 0)
+    check("২৮টা ভাষার সব লেখা আছে", subprocess.run([sys.executable, "test_lang.py"], timeout=60).returncode == 0)
     time.sleep(3)
     from PIL import ImageGrab
     ImageGrab.grab().save("out/app.png")

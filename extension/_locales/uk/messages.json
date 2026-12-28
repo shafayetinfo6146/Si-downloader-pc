@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Звук"
+ },
+ "playlist": {
+  "message": "Плейлист"
+ },
+ "login": {
+  "message": "Використати мій вхід"
+ },
+ "page": {
+  "message": "Завантажити цю сторінку"
+ },
+ "all": {
+  "message": "Усі відео на сторінці"
+ },
+ "catch": {
+  "message": "Перехоплювати завантаження браузера"
+ },
+ "selected": {
+  "message": "Завантажити вибрані"
+ },
+ "openApp": {
+  "message": "Спершу відкрийте програму SI Downloader"
+ },
+ "added": {
+  "message": "Додано"
+ },
+ "scrolling": {
+  "message": "Сторінка прокручується для пошуку відео..."
+ },
+ "reload": {
+  "message": "Перезавантажте сторінку й повторіть"
+ },
+ "found": {
+  "message": "Знайдено: $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "На цій сторінці немає відео"
+ },
+ "addedCount": {
+  "message": "Додано: $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Відкрийте SI"
+ },
+ "menu": {
+  "message": "Завантажити через SI Downloader"
+ }
+}

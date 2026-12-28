@@ -1,4 +1,5 @@
-{"manifest_version":3,"name":"SI Downloader","version":"2.3",
+{"manifest_version":3,"name":"SI Downloader","version":"2.4",
+ "default_locale":"en",
  "permissions":["activeTab","contextMenus","cookies","downloads","storage"],"host_permissions":["http://*/*","https://*/*"],
  "background":{"service_worker":"bg.js","scripts":["bg.js"]},
  "action":{"default_popup":"popup.html"},

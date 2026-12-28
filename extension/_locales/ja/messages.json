@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "音声"
+ },
+ "playlist": {
+  "message": "プレイリスト"
+ },
+ "login": {
+  "message": "ログイン情報を使う"
+ },
+ "page": {
+  "message": "このページをダウンロード"
+ },
+ "all": {
+  "message": "ページ内の全動画"
+ },
+ "catch": {
+  "message": "ブラウザーのダウンロードを取り込む"
+ },
+ "selected": {
+  "message": "選択分をダウンロード"
+ },
+ "openApp": {
+  "message": "先に SI Downloader を起動してください"
+ },
+ "added": {
+  "message": "追加しました"
+ },
+ "scrolling": {
+  "message": "動画を探してスクロール中..."
+ },
+ "reload": {
+  "message": "ページを再読み込みしてください"
+ },
+ "found": {
+  "message": "$N$ 件見つかりました",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "このページに動画はありません"
+ },
+ "addedCount": {
+  "message": "$N$ 件追加しました",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI を起動してください"
+ },
+ "menu": {
+  "message": "SI Downloader でダウンロード"
+ }
+}

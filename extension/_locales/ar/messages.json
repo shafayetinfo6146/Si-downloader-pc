@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "الصوت"
+ },
+ "playlist": {
+  "message": "قائمة التشغيل"
+ },
+ "login": {
+  "message": "استخدم تسجيل دخولي"
+ },
+ "page": {
+  "message": "نزّل هذه الصفحة"
+ },
+ "all": {
+  "message": "كل فيديوهات الصفحة"
+ },
+ "catch": {
+  "message": "التقاط تنزيلات المتصفح"
+ },
+ "selected": {
+  "message": "تنزيل المحدد"
+ },
+ "openApp": {
+  "message": "افتح تطبيق SI Downloader أولًا"
+ },
+ "added": {
+  "message": "تمت الإضافة"
+ },
+ "scrolling": {
+  "message": "يجري تمرير الصفحة للبحث عن الفيديوهات..."
+ },
+ "reload": {
+  "message": "أعد تحميل الصفحة ثم حاول مجددًا"
+ },
+ "found": {
+  "message": "عُثر على $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "لا توجد فيديوهات في هذه الصفحة"
+ },
+ "addedCount": {
+  "message": "أضيف $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "افتح تطبيق SI"
+ },
+ "menu": {
+  "message": "نزّل باستخدام SI Downloader"
+ }
+}

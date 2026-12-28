@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Ήχος"
+ },
+ "playlist": {
+  "message": "Λίστα αναπαραγωγής"
+ },
+ "login": {
+  "message": "Χρήση της σύνδεσής μου"
+ },
+ "page": {
+  "message": "Λήψη αυτής της σελίδας"
+ },
+ "all": {
+  "message": "Όλα τα βίντεο της σελίδας"
+ },
+ "catch": {
+  "message": "Ανάληψη λήψεων του περιηγητή"
+ },
+ "selected": {
+  "message": "Λήψη επιλεγμένων"
+ },
+ "openApp": {
+  "message": "Ανοίξτε πρώτα την εφαρμογή SI Downloader"
+ },
+ "added": {
+  "message": "Προστέθηκε"
+ },
+ "scrolling": {
+  "message": "Κύλιση της σελίδας για εύρεση βίντεο..."
+ },
+ "reload": {
+  "message": "Φορτώστε ξανά τη σελίδα και δοκιμάστε πάλι"
+ },
+ "found": {
+  "message": "Βρέθηκαν $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Δεν βρέθηκαν βίντεο στη σελίδα"
+ },
+ "addedCount": {
+  "message": "Προστέθηκαν $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Ανοίξτε την εφαρμογή SI"
+ },
+ "menu": {
+  "message": "Λήψη με SI Downloader"
+ }
+}

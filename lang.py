@@ -5,7 +5,8 @@ import translations
 NAMES = {"en": "English", "bn": "বাংলা", "hi": "हिन्दी", "ur": "اردو", "ar": "العربية", "fa": "فارسی",
          "es": "Español", "fr": "Français", "de": "Deutsch", "pt": "Português", "it": "Italiano",
          "ru": "Русский", "tr": "Türkçe", "id": "Bahasa Indonesia", "vi": "Tiếng Việt", "zh": "中文",
-         "ja": "日本語", "ko": "한국어"}
+         "ja": "日本語", "ko": "한국어", "nl": "Nederlands", "pl": "Polski", "uk": "Українська", "ro": "Română",
+         "el": "Ελληνικά", "th": "ไทย", "ms": "Bahasa Melayu", "ta": "தமிழ்", "te": "తెలుగు", "mr": "मराठी"}
 RTL = {"ar", "fa", "ur"}
 current = ["en"]
 

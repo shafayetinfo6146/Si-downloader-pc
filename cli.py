@@ -14,7 +14,7 @@ def call(request):
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"SI Downloader refused the request ({e.code})")
         except (urllib.error.URLError, ConnectionError):
-            app = os.path.join(paths.HERE, "SIDownloader.exe")
+            app = os.path.join(paths.HERE, "SIDownloader.exe" if sys.platform == "win32" else "SIDownloader")
             if attempt == 0 and os.path.exists(app):
                 subprocess.Popen([app, "--hidden"])
             elif not os.path.exists(app):

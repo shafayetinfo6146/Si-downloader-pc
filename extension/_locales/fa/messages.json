@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "صدا"
+ },
+ "playlist": {
+  "message": "فهرست پخش"
+ },
+ "login": {
+  "message": "از ورود من استفاده کن"
+ },
+ "page": {
+  "message": "دانلود این صفحه"
+ },
+ "all": {
+  "message": "همهٔ ویدیوهای صفحه"
+ },
+ "catch": {
+  "message": "گرفتن دانلودهای مرورگر"
+ },
+ "selected": {
+  "message": "دانلود برگزیده‌ها"
+ },
+ "openApp": {
+  "message": "نخست برنامهٔ SI Downloader را باز کنید"
+ },
+ "added": {
+  "message": "افزوده شد"
+ },
+ "scrolling": {
+  "message": "صفحه برای یافتن ویدیوها پیمایش می‌شود..."
+ },
+ "reload": {
+  "message": "صفحه را دوباره بارگذاری و تلاش کنید"
+ },
+ "found": {
+  "message": "$N$ یافت شد",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "ویدیویی در این صفحه پیدا نشد"
+ },
+ "addedCount": {
+  "message": "$N$ افزوده شد",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "برنامهٔ SI را باز کنید"
+ },
+ "menu": {
+  "message": "دانلود با SI Downloader"
+ }
+}

@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "ஒலி"
+ },
+ "playlist": {
+  "message": "பிளேலிஸ்ட்"
+ },
+ "login": {
+  "message": "என் உள்நுழைவைப் பயன்படுத்து"
+ },
+ "page": {
+  "message": "இந்தப் பக்கத்தைப் பதிவிறக்கு"
+ },
+ "all": {
+  "message": "பக்கத்தின் எல்லா வீடியோக்களும்"
+ },
+ "catch": {
+  "message": "உலாவிப் பதிவிறக்கங்களைப் பிடி"
+ },
+ "selected": {
+  "message": "தேர்ந்தவற்றைப் பதிவிறக்கு"
+ },
+ "openApp": {
+  "message": "முதலில் SI Downloader செயலியைத் திறக்கவும்"
+ },
+ "added": {
+  "message": "சேர்க்கப்பட்டது"
+ },
+ "scrolling": {
+  "message": "வீடியோக்களைத் தேடப் பக்கம் உருள்கிறது..."
+ },
+ "reload": {
+  "message": "பக்கத்தை மீண்டும் ஏற்றி முயலவும்"
+ },
+ "found": {
+  "message": "$N$ கிடைத்தன",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "இந்தப் பக்கத்தில் வீடியோ இல்லை"
+ },
+ "addedCount": {
+  "message": "$N$ சேர்க்கப்பட்டன",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI செயலியைத் திறக்கவும்"
+ },
+ "menu": {
+  "message": "SI Downloader மூலம் பதிவிறக்கு"
+ }
+}

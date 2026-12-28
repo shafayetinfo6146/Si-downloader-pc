@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "ऑडिओ"
+ },
+ "playlist": {
+  "message": "प्लेलिस्ट"
+ },
+ "login": {
+  "message": "माझे लॉगिन वापरा"
+ },
+ "page": {
+  "message": "हे पान डाउनलोड करा"
+ },
+ "all": {
+  "message": "पानावरील सर्व व्हिडिओ"
+ },
+ "catch": {
+  "message": "ब्राउझरचे डाउनलोड पकडा"
+ },
+ "selected": {
+  "message": "निवडलेले डाउनलोड करा"
+ },
+ "openApp": {
+  "message": "आधी SI Downloader अ‍ॅप उघडा"
+ },
+ "added": {
+  "message": "जोडले"
+ },
+ "scrolling": {
+  "message": "व्हिडिओ शोधण्यासाठी पान स्क्रोल होत आहे..."
+ },
+ "reload": {
+  "message": "पान रीलोड करून पुन्हा प्रयत्न करा"
+ },
+ "found": {
+  "message": "$N$ सापडले",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "या पानावर व्हिडिओ नाही"
+ },
+ "addedCount": {
+  "message": "$N$ जोडले",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI अ‍ॅप उघडा"
+ },
+ "menu": {
+  "message": "SI Downloader ने डाउनलोड करा"
+ }
+}

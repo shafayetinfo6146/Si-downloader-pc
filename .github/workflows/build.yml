@@ -55,3 +55,48 @@ jobs:
           [ -f out/report.txt ] || echo "Build failed before testing" > report.txt
           notes=out/report.txt; [ -f $notes ] || notes=report.txt
           gh release create build-${{ github.run_number }} "${files[@]}" --title "SI Downloader PC ${{ github.run_number }}" --notes-file $notes
+
+  unix:  # Linux and macOS: experimental, added to the same release
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: Linux, run: "xvfb-run -a"}
+          - {os: macos-latest, name: macOS, run: ""}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install "yt-dlp[default]" pyinstaller cryptography libtorrent pillow
+      - run: pyinstaller --onefile --name SIDownloader --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
+      - run: pyinstaller --onefile --console --name si-cli cli.py
+      - name: Test
+        shell: bash
+        run: |
+          python test_lang.py
+          python test_tools.py
+          ${{ matrix.run }} python test_windows.py
+          ${{ matrix.run }} bash test_unix.sh
+      - name: Pack
+        shell: bash
+        run: |
+          mkdir pack
+          cp dist/SIDownloader dist/si-cli help.html LICENSE pack
+          cp -r extension pack
+          if [ "${{ matrix.name }}" = Linux ]; then
+            curl -fL -o f.tar.xz https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-linux64-gpl.tar.xz
+            mkdir f && tar -xf f.tar.xz -C f --strip-components=1
+            cp f/bin/ffmpeg f/bin/ffprobe pack
+            curl -fL -o d.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip
+          else
+            curl -fL -o d.zip https://github.com/denoland/deno/releases/latest/download/deno-aarch64-apple-darwin.zip
+          fi
+          unzip -q d.zip -d pack
+          tar -czf SI-Downloader-${{ matrix.name }}-experimental.tar.gz -C pack .
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release upload build-${{ github.run_number }} SI-Downloader-${{ matrix.name }}-experimental.tar.gz

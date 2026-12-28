@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Dźwięk"
+ },
+ "playlist": {
+  "message": "Playlista"
+ },
+ "login": {
+  "message": "Użyj mojego logowania"
+ },
+ "page": {
+  "message": "Pobierz tę stronę"
+ },
+ "all": {
+  "message": "Wszystkie filmy na stronie"
+ },
+ "catch": {
+  "message": "Przechwytuj pobieranie przeglądarki"
+ },
+ "selected": {
+  "message": "Pobierz zaznaczone"
+ },
+ "openApp": {
+  "message": "Najpierw otwórz aplikację SI Downloader"
+ },
+ "added": {
+  "message": "Dodano"
+ },
+ "scrolling": {
+  "message": "Przewijanie strony w poszukiwaniu filmów..."
+ },
+ "reload": {
+  "message": "Odśwież stronę i spróbuj ponownie"
+ },
+ "found": {
+  "message": "Znaleziono: $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Brak filmów na tej stronie"
+ },
+ "addedCount": {
+  "message": "Dodano: $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Otwórz aplikację SI"
+ },
+ "menu": {
+  "message": "Pobierz przez SI Downloader"
+ }
+}

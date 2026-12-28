@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Звук"
+ },
+ "playlist": {
+  "message": "Плейлист"
+ },
+ "login": {
+  "message": "Использовать мой вход"
+ },
+ "page": {
+  "message": "Скачать эту страницу"
+ },
+ "all": {
+  "message": "Все видео на странице"
+ },
+ "catch": {
+  "message": "Перехватывать загрузки браузера"
+ },
+ "selected": {
+  "message": "Скачать выбранные"
+ },
+ "openApp": {
+  "message": "Сначала откройте программу SI Downloader"
+ },
+ "added": {
+  "message": "Добавлено"
+ },
+ "scrolling": {
+  "message": "Страница прокручивается для поиска видео..."
+ },
+ "reload": {
+  "message": "Перезагрузите страницу и повторите"
+ },
+ "found": {
+  "message": "Найдено: $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "На этой странице нет видео"
+ },
+ "addedCount": {
+  "message": "Добавлено: $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Откройте SI"
+ },
+ "menu": {
+  "message": "Скачать через SI Downloader"
+ }
+}

@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Audio"
+ },
+ "playlist": {
+  "message": "Daftar putar"
+ },
+ "login": {
+  "message": "Pakai login saya"
+ },
+ "page": {
+  "message": "Unduh halaman ini"
+ },
+ "all": {
+  "message": "Semua video di halaman"
+ },
+ "catch": {
+  "message": "Tangkap unduhan peramban"
+ },
+ "selected": {
+  "message": "Unduh yang dipilih"
+ },
+ "openApp": {
+  "message": "Buka dulu aplikasi SI Downloader"
+ },
+ "added": {
+  "message": "Ditambahkan"
+ },
+ "scrolling": {
+  "message": "Menggulir halaman untuk mencari video..."
+ },
+ "reload": {
+  "message": "Muat ulang halaman lalu coba lagi"
+ },
+ "found": {
+  "message": "$N$ ditemukan",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Tidak ada video di halaman ini"
+ },
+ "addedCount": {
+  "message": "$N$ ditambahkan",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Buka aplikasi SI"
+ },
+ "menu": {
+  "message": "Unduh dengan SI Downloader"
+ }
+}

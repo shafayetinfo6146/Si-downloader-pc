@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Âm thanh"
+ },
+ "playlist": {
+  "message": "Danh sách phát"
+ },
+ "login": {
+  "message": "Dùng đăng nhập của tôi"
+ },
+ "page": {
+  "message": "Tải trang này"
+ },
+ "all": {
+  "message": "Mọi video trên trang"
+ },
+ "catch": {
+  "message": "Bắt tải xuống của trình duyệt"
+ },
+ "selected": {
+  "message": "Tải mục đã chọn"
+ },
+ "openApp": {
+  "message": "Hãy mở ứng dụng SI Downloader trước"
+ },
+ "added": {
+  "message": "Đã thêm"
+ },
+ "scrolling": {
+  "message": "Đang cuộn trang để tìm video..."
+ },
+ "reload": {
+  "message": "Tải lại trang rồi thử lại"
+ },
+ "found": {
+  "message": "Tìm thấy $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Trang này không có video"
+ },
+ "addedCount": {
+  "message": "Đã thêm $N$",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Mở ứng dụng SI"
+ },
+ "menu": {
+  "message": "Tải bằng SI Downloader"
+ }
+}

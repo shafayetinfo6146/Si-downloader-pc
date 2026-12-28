@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Audio"
+ },
+ "playlist": {
+  "message": "Listă de redare"
+ },
+ "login": {
+  "message": "Folosește autentificarea mea"
+ },
+ "page": {
+  "message": "Descarcă pagina"
+ },
+ "all": {
+  "message": "Toate videoclipurile din pagină"
+ },
+ "catch": {
+  "message": "Preia descărcările din browser"
+ },
+ "selected": {
+  "message": "Descarcă selecția"
+ },
+ "openApp": {
+  "message": "Deschide întâi aplicația SI Downloader"
+ },
+ "added": {
+  "message": "Adăugat"
+ },
+ "scrolling": {
+  "message": "Se derulează pagina pentru a găsi videoclipuri..."
+ },
+ "reload": {
+  "message": "Reîncarcă pagina și încearcă din nou"
+ },
+ "found": {
+  "message": "$N$ găsite",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "Niciun videoclip în această pagină"
+ },
+ "addedCount": {
+  "message": "$N$ adăugate",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Deschide aplicația SI"
+ },
+ "menu": {
+  "message": "Descarcă cu SI Downloader"
+ }
+}

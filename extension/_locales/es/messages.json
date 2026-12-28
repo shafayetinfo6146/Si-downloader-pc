@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "Audio"
+ },
+ "playlist": {
+  "message": "Lista"
+ },
+ "login": {
+  "message": "Usar mi sesión"
+ },
+ "page": {
+  "message": "Descargar esta página"
+ },
+ "all": {
+  "message": "Todos los vídeos de la página"
+ },
+ "catch": {
+  "message": "Capturar descargas del navegador"
+ },
+ "selected": {
+  "message": "Descargar selección"
+ },
+ "openApp": {
+  "message": "Abre antes la aplicación SI Downloader"
+ },
+ "added": {
+  "message": "Añadido"
+ },
+ "scrolling": {
+  "message": "Desplazando la página para buscar vídeos..."
+ },
+ "reload": {
+  "message": "Recarga la página y vuelve a probar"
+ },
+ "found": {
+  "message": "$N$ encontrados",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "No hay vídeos en esta página"
+ },
+ "addedCount": {
+  "message": "$N$ añadidos",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "Abre la app SI"
+ },
+ "menu": {
+  "message": "Descargar con SI Downloader"
+ }
+}

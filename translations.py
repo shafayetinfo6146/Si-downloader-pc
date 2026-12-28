@@ -290,3 +290,163 @@ URL 추가|폴더 열기|종료|열기|진행 상황|이어받기|중지|목록�
 {n}개|대기열 실행 중|열기 / 진행 상황|모두 선택|위로 / 아래로|오른쪽 클릭 메뉴|영역 간 이동|창 닫기|보이기
 닫기|연결|부분|파일|피어|트래커|조각|받은 양|속도|보유|내려받기|올리기|프로그램|설정
 도구 모음|분류|상태 표시줄|열|언어|언어를 바꾸려면 앱을 다시 시작하세요."""
+
+TABLES["nl"] = """Taken|Bestand|Downloads|Beeld|Help
+URL toevoegen|Map openen|Afsluiten|Openen|Voortgang|Hervatten|Stoppen|Verwijderen uit lijst|Naar de kluis|Alles stoppen|Wachtrij starten|Wachtrij stoppen|Nieuwe wachtrij|Wachtrij wissen|Voltooide verwijderen|Kluis|Planner|Opties|Aan browser toevoegen|Sneltoetsen|Probleem melden|Over|Wissen|Voltooide wissen|Aan wachtrij toevoegen|Uit wachtrij halen|Omhoog|Omlaag|Adres kopiëren
+Alle downloads|Video|Muziek|Programma's|Gecomprimeerd|Documenten|Torrents|Overig|Onvoltooid|Voltooid|Hoofdwachtrij
+Bestandsnaam|Grootte|Status|Resterende tijd|Snelheid|Toegevoegd
+In wachtrij|Wachten|Gepland|Downloaden|Gestopt|Klaar|Mislukt|In de kluis|Al gedownload
+Adres|Videokwaliteit|Audiotaal|Hele afspeellijst|Wachtrij|Nu downloaden|Later downloaden|Annuleren|.torrent openen|Downloaden|Bestanden kiezen
+Het adres moet beginnen met http://, https:// of ftp://
+{n} uit de lijst halen? De bestanden blijven op de pc.
+Naam van de wachtrij:|Kies eerst links een wachtrij (niet de hoofdwachtrij)|Deze wachtrij wissen? De downloads blijven in de lijst.
+Opslaan in|Snelheidslimiet KB/s (0 = geen)|Verbindingen per bestand (1-16)|Wachtrij: bestanden tegelijk (1-8)|Torrent: minuten delen na voltooien|Bladeren|Standaard videokwaliteit|Starten met Windows|Thema|Zoals Windows|Licht|Donker|Snelheid alleen beperken terwijl ik de pc gebruik|Taal (na herstarten)|Voortgangsvenster tonen bij start|Controleer de getallen|OK
+Planning gebruiken|Download starten om (UU:MM)|Download stoppen om (leeg = nooit)|Datum voor eenmalig (JJJJ-MM-DD)|Wekelijks op:|Eenmalig|Ma|Di|Wo|Do|Vr|Za|Zo|Als de wachtrij klaar is|Niets|Afsluiten|Slaapstand|Sluimerstand|App sluiten|Toepassen|Controleer tijden, datum en dagen|Wachtrij klaar|{action} over {n} seconden
+Nieuw wachtwoord (vergeten = bestanden kwijt):|Wachtwoord van de kluis:|Typ het nogmaals:|Wachtwoorden verschillen|Verkeerd wachtwoord|Kies eerst voltooide downloads|Terug naar downloads
+{n} downloads|Wachtrij actief|Openen / Voortgang|Alles selecteren|Omhoog / Omlaag|Rechtsklikmenu|Tussen delen wisselen|Venster sluiten|Tonen
+Sluiten|Verbindingen|Delen|Bestanden|Peers|Trackers|Stukken|Gedownload|Snelheid|Heeft|Omlaag|Omhoog|Programma|Instellen
+Werkbalk|Categorieën|Statusbalk|Kolommen|Taal|Herstart de app om de taal te wijzigen."""
+
+TABLES["pl"] = """Zadania|Plik|Pobrane|Widok|Pomoc
+Dodaj adres|Otwórz folder|Zakończ|Otwórz|Postęp|Wznów|Zatrzymaj|Usuń z listy|Przenieś do sejfu|Zatrzymaj wszystko|Uruchom kolejkę|Zatrzymaj kolejkę|Nowa kolejka|Usuń kolejkę|Usuń ukończone|Sejf|Harmonogram|Opcje|Dodaj do przeglądarki|Skróty klawiszowe|Zgłoś problem|O programie|Usuń|Usuń ukończone pozycje|Dodaj do kolejki|Usuń z kolejki|W górę|W dół|Kopiuj adres
+Wszystkie|Wideo|Muzyka|Programy|Archiwa|Dokumenty|Torrenty|Inne|Nieukończone|Ukończone|Kolejka główna
+Nazwa pliku|Rozmiar|Stan|Pozostały czas|Szybkość|Dodano
+W kolejce|Oczekuje|Zaplanowane|Pobieranie|Zatrzymane|Gotowe|Błąd|W sejfie|Już pobrane
+Adres|Jakość wideo|Język dźwięku|Cała playlista|Kolejka|Pobierz teraz|Pobierz później|Anuluj|Otwórz .torrent|Pobierz|Wybierz pliki
+Adres musi zaczynać się od http://, https:// lub ftp://
+Usunąć {n} z listy? Pliki zostaną na komputerze.
+Nazwa kolejki:|Najpierw wybierz kolejkę z lewej (nie główną)|Usunąć tę kolejkę? Pozycje zostaną na liście.
+Zapisz w|Limit szybkości KB/s (0 = brak)|Połączenia na plik (1-16)|Kolejka: plików naraz (1-8)|Torrent: minuty udostępniania po zakończeniu|Przeglądaj|Domyślna jakość wideo|Uruchamiaj z Windows|Motyw|Jak w Windows|Jasny|Ciemny|Ograniczaj tylko, gdy używam komputera|Język (po ponownym uruchomieniu)|Pokazuj okno postępu po starcie pobierania|Sprawdź liczby|OK
+Używaj harmonogramu|Rozpocznij o (GG:MM)|Zatrzymaj o (puste = nigdy)|Data jednorazowa (RRRR-MM-DD)|Co tydzień:|Raz|Pn|Wt|Śr|Cz|Pt|So|Nd|Gdy kolejka się skończy|Nic|Wyłącz komputer|Uśpij|Hibernuj|Zamknij aplikację|Zastosuj|Sprawdź godziny, datę i dni|Kolejka skończona|{action} za {n} s
+Nowe hasło (zapomniane = pliki przepadną):|Hasło sejfu:|Wpisz ponownie:|Hasła się różnią|Złe hasło|Najpierw wybierz ukończone pobrania|Przenieś z powrotem do pobranych
+Pozycje: {n}|Kolejka działa|Otwórz / Postęp|Zaznacz wszystko|W górę / W dół|Menu kontekstowe|Przechodzenie między polami|Zamknij okno|Pokaż
+Zamknij|Połączenia|Części|Pliki|Peery|Trackery|Kawałki|Pobrano|Szybkość|Ma|Odbiór|Wysyłanie|Program|Ustaw
+Pasek narzędzi|Kategorie|Pasek stanu|Kolumny|Język|Uruchom ponownie aplikację, aby zmienić język."""
+
+TABLES["uk"] = """Завдання|Файл|Завантаження|Вигляд|Довідка
+Додати посилання|Відкрити папку|Вихід|Відкрити|Перебіг|Продовжити|Зупинити|Прибрати|У сейф|Зупинити все|Запустити чергу|Зупинити чергу|Нова черга|Видалити чергу|Прибрати завершені|Сейф|Планувальник|Налаштування|Додати в браузер|Гарячі клавіші|Повідомити про проблему|Про програму|Видалити|Видалити завершені|Додати в чергу|Прибрати з черги|Вище|Нижче|Копіювати адресу
+Усі завантаження|Відео|Музика|Програми|Архіви|Документи|Торенти|Інше|Незавершені|Завершені|Основна черга
+Ім'я файлу|Розмір|Стан|Залишилось|Швидкість|Додано
+У черзі|Очікує|Заплановано|Завантажується|Зупинено|Готово|Помилка|У сейфі|Уже завантажено
+Адреса|Якість відео|Мова звуку|Увесь плейлист|Черга|Завантажити зараз|Завантажити пізніше|Скасувати|Відкрити .torrent|Завантажити|Вибір файлів
+Адреса має починатися з http://, https:// або ftp://
+Прибрати зі списку: {n}? Файли залишаться на ПК.
+Назва черги:|Спершу виберіть чергу ліворуч (не основну)|Видалити цю чергу? Завантаження залишаться у списку.
+Зберігати в|Обмеження швидкості КБ/с (0 = немає)|З'єднань на файл (1-16)|Черга: файлів одночасно (1-8)|Торент: хвилин роздавати після завершення|Огляд|Типова якість відео|Запускати разом із Windows|Тема|Як у Windows|Світла|Темна|Обмежувати швидкість, лише коли я за ПК|Мова (після перезапуску)|Показувати вікно перебігу на початку|Перевірте числа|Гаразд
+Використовувати розклад|Почати о (ГГ:ХХ)|Зупинити о (порожньо = ніколи)|Дата для разового запуску (РРРР-ММ-ДД)|Щотижня:|Один раз|Пн|Вт|Ср|Чт|Пт|Сб|Нд|Коли черга завершиться|Нічого|Вимкнути ПК|Сон|Гібернація|Закрити програму|Застосувати|Перевірте час, дату й дні|Чергу завершено|{action} через {n} с
+Новий пароль (забудете — файли пропадуть):|Пароль сейфа:|Введіть ще раз:|Паролі не збігаються|Хибний пароль|Спершу виберіть завершені завантаження|Повернути в завантаження
+Завантажень: {n}|Черга працює|Відкрити / Перебіг|Вибрати все|Вище / Нижче|Контекстне меню|Перехід між областями|Закрити вікно|Показати
+Закрити|З'єднання|Частини|Файли|Піри|Трекери|Фрагменти|Завантажено|Швидкість|Має|Прийом|Віддача|Програма|Задати
+Панель інструментів|Категорії|Рядок стану|Стовпці|Мова|Перезапустіть програму, щоб змінити мову."""
+
+TABLES["ro"] = """Sarcini|Fișier|Descărcări|Vizualizare|Ajutor
+Adaugă adresă|Deschide dosarul|Ieșire|Deschide|Progres|Reia|Oprește|Scoate|Mută în seif|Oprește tot|Pornește coada|Oprește coada|Coadă nouă|Șterge coada|Scoate terminatele|Seif|Planificator|Opțiuni|Adaugă în browser|Scurtături de tastatură|Raportează o problemă|Despre|Șterge|Șterge terminatele|Adaugă în coadă|Scoate din coadă|Mută sus|Mută jos|Copiază adresa
+Toate descărcările|Video|Muzică|Programe|Arhive|Documente|Torrente|Altele|Neterminate|Terminate|Coada principală
+Nume fișier|Mărime|Stare|Timp rămas|Viteză|Adăugat
+În coadă|În așteptare|Planificat|Se descarcă|Oprit|Gata|Eșuat|În seif|Deja descărcat
+Adresă|Calitate video|Limba audio|Toată lista|Coadă|Descarcă acum|Descarcă mai târziu|Renunță|Deschide .torrent|Descarcă|Alege fișierele
+Adresa trebuie să înceapă cu http://, https:// sau ftp://
+Scoți {n} din listă? Fișierele rămân pe PC.
+Numele cozii:|Alege întâi o coadă din stânga (nu cea principală)|Ștergi această coadă? Descărcările rămân în listă.
+Salvează în|Limită de viteză KB/s (0 = fără)|Conexiuni per fișier (1-16)|Coadă: fișiere deodată (1-8)|Torrent: minute de partajare după final|Răsfoiește|Calitate video implicită|Pornește odată cu Windows|Temă|Ca în Windows|Luminoasă|Întunecată|Limitează viteza doar când folosesc PC-ul|Limbă (după repornire)|Arată progresul când începe o descărcare|Verifică numerele|OK
+Folosește programarea|Pornește la (HH:MM)|Oprește la (gol = niciodată)|Data pentru o singură dată (AAAA-LL-ZZ)|Săptămânal:|O dată|Lu|Ma|Mi|Jo|Vi|Sâ|Du|Când coada se termină|Nimic|Închide PC-ul|Repaus|Hibernare|Închide aplicația|Aplică|Verifică orele, data și zilele|Coadă terminată|{action} în {n} secunde
+Parolă nouă (uitată = fișiere pierdute):|Parola seifului:|Scrie din nou:|Parolele nu se potrivesc|Parolă greșită|Alege întâi descărcări terminate|Mută înapoi în descărcări
+{n} descărcări|Coada rulează|Deschide / Progres|Selectează tot|Mută sus / jos|Meniu contextual|Treci între zone|Închide fereastra|Arată
+Închide|Conexiuni|Părți|Fișiere|Parteneri|Trackere|Piese|Descărcat|Viteză|Are|Primire|Trimitere|Program|Fixează
+Bara de unelte|Categorii|Bara de stare|Coloane|Limbă|Repornește aplicația pentru a schimba limba."""
+
+TABLES["el"] = """Εργασίες|Αρχείο|Λήψεις|Προβολή|Βοήθεια
+Προσθήκη διεύθυνσης|Άνοιγμα φακέλου|Έξοδος|Άνοιγμα|Πρόοδος|Συνέχιση|Διακοπή|Αφαίρεση|Μεταφορά στο θησαυροφυλάκιο|Διακοπή όλων|Έναρξη ουράς|Διακοπή ουράς|Νέα ουρά|Διαγραφή ουράς|Αφαίρεση ολοκληρωμένων|Θησαυροφυλάκιο|Προγραμματισμός|Επιλογές|Προσθήκη στον περιηγητή|Συντομεύσεις πληκτρολογίου|Αναφορά προβλήματος|Σχετικά|Διαγραφή|Διαγραφή ολοκληρωμένων|Προσθήκη στην ουρά|Αφαίρεση από την ουρά|Πάνω|Κάτω|Αντιγραφή διεύθυνσης
+Όλες οι λήψεις|Βίντεο|Μουσική|Προγράμματα|Συμπιεσμένα|Έγγραφα|Torrent|Άλλα|Ημιτελείς|Ολοκληρωμένες|Κύρια ουρά
+Όνομα αρχείου|Μέγεθος|Κατάσταση|Υπόλοιπος χρόνος|Ταχύτητα|Προστέθηκε
+Στην ουρά|Αναμονή|Προγραμματισμένη|Λήψη|Διακόπηκε|Έτοιμο|Απέτυχε|Στο θησαυροφυλάκιο|Έχει ήδη ληφθεί
+Διεύθυνση|Ποιότητα βίντεο|Γλώσσα ήχου|Όλη η λίστα|Ουρά|Λήψη τώρα|Λήψη αργότερα|Άκυρο|Άνοιγμα .torrent|Λήψη|Επιλογή αρχείων
+Η διεύθυνση πρέπει να αρχίζει με http://, https:// ή ftp://
+Αφαίρεση {n} από τη λίστα; Τα αρχεία μένουν στον υπολογιστή.
+Όνομα ουράς:|Διαλέξτε πρώτα μια ουρά αριστερά (όχι την κύρια)|Διαγραφή της ουράς; Οι λήψεις μένουν στη λίστα.
+Αποθήκευση σε|Όριο ταχύτητας KB/s (0 = κανένα)|Συνδέσεις ανά αρχείο (1-16)|Ουρά: αρχεία μαζί (1-8)|Torrent: λεπτά διαμοιρασμού μετά το τέλος|Αναζήτηση|Προεπιλεγμένη ποιότητα βίντεο|Εκκίνηση με τα Windows|Θέμα|Όπως τα Windows|Φωτεινό|Σκοτεινό|Όριο μόνο όσο χρησιμοποιώ τον υπολογιστή|Γλώσσα (μετά την επανεκκίνηση)|Παράθυρο προόδου στην έναρξη|Ελέγξτε τους αριθμούς|OK
+Χρήση προγράμματος|Έναρξη στις (ΩΩ:ΛΛ)|Διακοπή στις (κενό = ποτέ)|Ημερομηνία για μία φορά (ΕΕΕΕ-ΜΜ-ΗΗ)|Κάθε εβδομάδα:|Μία φορά|Δευ|Τρί|Τετ|Πέμ|Παρ|Σάβ|Κυρ|Όταν τελειώσει η ουρά|Τίποτα|Τερματισμός|Αναστολή|Αδρανοποίηση|Κλείσιμο εφαρμογής|Εφαρμογή|Ελέγξτε ώρες, ημερομηνία και ημέρες|Η ουρά τελείωσε|{action} σε {n} δευτερόλεπτα
+Νέος κωδικός (αν ξεχαστεί, τα αρχεία χάνονται):|Κωδικός θησαυροφυλακίου:|Πληκτρολογήστε ξανά:|Οι κωδικοί δεν ταιριάζουν|Λάθος κωδικός|Επιλέξτε πρώτα ολοκληρωμένες λήψεις|Επιστροφή στις λήψεις
+{n} λήψεις|Η ουρά εκτελείται|Άνοιγμα / Πρόοδος|Επιλογή όλων|Πάνω / Κάτω|Μενού δεξιού κλικ|Μετακίνηση μεταξύ τμημάτων|Κλείσιμο παραθύρου|Εμφάνιση
+Κλείσιμο|Συνδέσεις|Μέρη|Αρχεία|Ομότιμοι|Ιχνηλάτες|Κομμάτια|Ληφθέντα|Ταχύτητα|Έχει|Κάτω|Πάνω|Πρόγραμμα|Ορισμός
+Γραμμή εργαλείων|Κατηγορίες|Γραμμή κατάστασης|Στήλες|Γλώσσα|Επανεκκινήστε την εφαρμογή για αλλαγή γλώσσας."""
+
+TABLES["th"] = """งาน|ไฟล์|ดาวน์โหลด|มุมมอง|ช่วยเหลือ
+เพิ่มลิงก์|เปิดโฟลเดอร์|ออก|เปิด|ความคืบหน้า|ดำเนินการต่อ|หยุด|นำออก|ย้ายเข้าตู้นิรภัย|หยุดทั้งหมด|เริ่มคิว|หยุดคิว|คิวใหม่|ลบคิว|นำรายการที่เสร็จออก|ตู้นิรภัย|ตั้งเวลา|ตัวเลือก|เพิ่มในเบราว์เซอร์|ปุ่มลัด|รายงานปัญหา|เกี่ยวกับ|ลบ|ลบรายการที่เสร็จ|เพิ่มเข้าคิว|นำออกจากคิว|เลื่อนขึ้น|เลื่อนลง|คัดลอกที่อยู่
+ดาวน์โหลดทั้งหมด|วิดีโอ|เพลง|โปรแกรม|ไฟล์บีบอัด|เอกสาร|ทอร์เรนต์|อื่น ๆ|ยังไม่เสร็จ|เสร็จแล้ว|คิวหลัก
+ชื่อไฟล์|ขนาด|สถานะ|เวลาที่เหลือ|ความเร็ว|เพิ่มเมื่อ
+อยู่ในคิว|กำลังรอ|ตั้งเวลาไว้|กำลังดาวน์โหลด|หยุดแล้ว|เสร็จ|ล้มเหลว|อยู่ในตู้นิรภัย|ดาวน์โหลดไว้แล้ว
+ที่อยู่|คุณภาพวิดีโอ|ภาษาเสียง|ทั้งเพลย์ลิสต์|คิว|ดาวน์โหลดตอนนี้|ดาวน์โหลดภายหลัง|ยกเลิก|เปิด .torrent|ดาวน์โหลด|เลือกไฟล์
+ที่อยู่ต้องขึ้นต้นด้วย http://, https:// หรือ ftp://
+นำ {n} รายการออกจากรายชื่อ? ไฟล์ยังอยู่ในเครื่อง
+ชื่อคิว:|เลือกคิวทางซ้ายก่อน (ไม่ใช่คิวหลัก)|ลบคิวนี้? รายการดาวน์โหลดยังอยู่
+บันทึกที่|จำกัดความเร็ว KB/s (0 = ไม่จำกัด)|การเชื่อมต่อต่อไฟล์ (1-16)|คิว: จำนวนไฟล์พร้อมกัน (1-8)|ทอร์เรนต์: แชร์กี่นาทีหลังเสร็จ|เลือกดู|คุณภาพวิดีโอเริ่มต้น|เริ่มพร้อม Windows|ธีม|ตาม Windows|สว่าง|มืด|จำกัดความเร็วเฉพาะตอนที่ฉันใช้เครื่อง|ภาษา (หลังเปิดใหม่)|แสดงหน้าต่างความคืบหน้าเมื่อเริ่ม|ตรวจสอบตัวเลข|ตกลง
+ใช้กำหนดการ|เริ่มดาวน์โหลดเวลา (ชช:นน)|หยุดเวลา (ว่าง = ไม่หยุด)|วันที่สำหรับครั้งเดียว (ปปปป-ดด-วว)|ทุกสัปดาห์:|ครั้งเดียว|จ.|อ.|พ.|พฤ.|ศ.|ส.|อา.|เมื่อคิวเสร็จ|ไม่ทำอะไร|ปิดเครื่อง|พักเครื่อง|ไฮเบอร์เนต|ปิดแอป|ใช้|ตรวจสอบเวลา วันที่ และวัน|คิวเสร็จแล้ว|{action} ใน {n} วินาที
+รหัสผ่านใหม่ (ถ้าลืม ไฟล์จะหาย):|รหัสผ่านตู้นิรภัย:|พิมพ์อีกครั้ง:|รหัสผ่านไม่ตรงกัน|รหัสผ่านผิด|เลือกรายการที่เสร็จแล้วก่อน|ย้ายกลับไปที่ดาวน์โหลด
+{n} รายการ|คิวกำลังทำงาน|เปิด / ความคืบหน้า|เลือกทั้งหมด|เลื่อนขึ้น / ลง|เมนูคลิกขวา|สลับระหว่างส่วน|ปิดหน้าต่าง|แสดง
+ปิด|การเชื่อมต่อ|ส่วน|ไฟล์|เพียร์|แทร็กเกอร์|ชิ้น|ดาวน์โหลดแล้ว|ความเร็ว|มี|รับ|ส่ง|โปรแกรม|ตั้งค่า
+แถบเครื่องมือ|หมวดหมู่|แถบสถานะ|คอลัมน์|ภาษา|เปิดแอปใหม่เพื่อเปลี่ยนภาษา"""
+
+TABLES["ms"] = """Tugas|Fail|Muat turun|Paparan|Bantuan
+Tambah URL|Buka folder|Keluar|Buka|Kemajuan|Sambung|Henti|Keluarkan|Pindah ke peti|Henti semua|Mula giliran|Henti giliran|Giliran baharu|Padam giliran|Keluarkan yang selesai|Peti|Penjadual|Pilihan|Tambah ke pelayar|Pintasan papan kekunci|Lapor masalah|Perihal|Padam|Padam yang selesai|Tambah ke giliran|Keluarkan dari giliran|Naik|Turun|Salin alamat
+Semua muat turun|Video|Muzik|Program|Termampat|Dokumen|Torrent|Lain-lain|Belum selesai|Selesai|Giliran utama
+Nama fail|Saiz|Status|Masa berbaki|Kelajuan|Ditambah
+Dalam giliran|Menunggu|Dijadualkan|Memuat turun|Berhenti|Siap|Gagal|Dalam peti|Sudah dimuat turun
+Alamat|Kualiti video|Bahasa audio|Seluruh senarai main|Giliran|Muat turun sekarang|Muat turun kemudian|Batal|Buka .torrent|Muat turun|Pilih fail
+Alamat mesti bermula dengan http://, https:// atau ftp://
+Keluarkan {n} daripada senarai? Fail kekal dalam PC.
+Nama giliran:|Pilih giliran di tepi dahulu (bukan yang utama)|Padam giliran ini? Muat turunnya kekal dalam senarai.
+Simpan ke|Had kelajuan KB/s (0 = tiada)|Sambungan setiap fail (1-16)|Giliran: fail serentak (1-8)|Torrent: minit berkongsi selepas siap|Layari|Kualiti video lalai|Mula bersama Windows|Tema|Ikut Windows|Cerah|Gelap|Hadkan kelajuan hanya semasa saya guna PC|Bahasa (selepas mula semula)|Papar tetingkap kemajuan apabila bermula|Semak nombor|OK
+Guna jadual|Mula pada (JJ:MM)|Henti pada (kosong = tidak sekali)|Tarikh sekali sahaja (TTTT-BB-HH)|Setiap minggu:|Sekali|Isn|Sel|Rab|Kha|Jum|Sab|Ahd|Apabila giliran selesai|Tiada|Tutup PC|Tidur|Hibernasi|Tutup aplikasi|Guna|Semak masa, tarikh dan hari|Giliran selesai|{action} dalam {n} saat
+Kata laluan baharu (jika lupa, fail hilang):|Kata laluan peti:|Taip sekali lagi:|Kata laluan tidak sepadan|Kata laluan salah|Pilih muat turun yang selesai dahulu|Pindah semula ke muat turun
+{n} muat turun|Giliran berjalan|Buka / Kemajuan|Pilih semua|Naik / Turun|Menu klik kanan|Beralih antara bahagian|Tutup tetingkap|Papar
+Tutup|Sambungan|Bahagian|Fail|Rakan|Penjejak|Cebisan|Dimuat turun|Kelajuan|Ada|Turun|Naik|Program|Tetapkan
+Bar alat|Kategori|Bar status|Lajur|Bahasa|Mulakan semula aplikasi untuk menukar bahasa."""
+
+TABLES["ta"] = """பணிகள்|கோப்பு|பதிவிறக்கங்கள்|காட்சி|உதவி
+முகவரி சேர்|கோப்புறையைத் திற|வெளியேறு|திற|முன்னேற்றம்|தொடர்|நிறுத்து|நீக்கு|பெட்டகத்தில் வை|அனைத்தையும் நிறுத்து|வரிசையைத் தொடங்கு|வரிசையை நிறுத்து|புதிய வரிசை|வரிசையை அழி|முடிந்தவற்றை நீக்கு|பெட்டகம்|நேர அட்டவணை|அமைப்புகள்|உலாவியில் சேர்|விசைப்பலகைக் குறுக்குவழிகள்|சிக்கலைத் தெரிவி|பற்றி|அழி|முடிந்தவற்றை அழி|வரிசையில் சேர்|வரிசையிலிருந்து நீக்கு|மேலே நகர்த்து|கீழே நகர்த்து|முகவரியை நகலெடு
+அனைத்துப் பதிவிறக்கங்கள்|வீடியோ|இசை|நிரல்கள்|சுருக்கப்பட்டவை|ஆவணங்கள்|டொரண்ட்|மற்றவை|முடியாதவை|முடிந்தவை|முதன்மை வரிசை
+கோப்புப் பெயர்|அளவு|நிலை|மீதி நேரம்|வேகம்|சேர்த்த நேரம்
+வரிசையில்|காத்திருக்கிறது|அட்டவணையில்|பதிவிறங்குகிறது|நிறுத்தப்பட்டது|முடிந்தது|தோல்வி|பெட்டகத்தில்|ஏற்கனவே பதிவிறக்கப்பட்டது
+முகவரி|வீடியோ தரம்|ஒலி மொழி|முழு பிளேலிஸ்ட்|வரிசை|இப்போது பதிவிறக்கு|பிறகு பதிவிறக்கு|ரத்து|.torrent திற|பதிவிறக்கு|கோப்புகளைத் தேர்
+முகவரி http://, https:// அல்லது ftp:// எனத் தொடங்க வேண்டும்
+பட்டியலிலிருந்து {n} நீக்கவா? கோப்புகள் கணினியில் இருக்கும்.
+வரிசையின் பெயர்:|முதலில் இடப்பக்கத்தில் ஒரு வரிசையைத் தேரவும் (முதன்மை அல்ல)|இந்த வரிசையை அழிக்கவா? பதிவிறக்கங்கள் பட்டியலில் இருக்கும்.
+சேமிக்கும் இடம்|வேக வரம்பு KB/s (0 = இல்லை)|கோப்புக்கு இணைப்புகள் (1-16)|வரிசை: ஒரே நேரத்தில் கோப்புகள் (1-8)|டொரண்ட்: முடிந்தபின் பகிரும் நிமிடங்கள்|உலாவு|இயல்பு வீடியோ தரம்|Windows உடன் தொடங்கு|தோற்றம்|Windows போல|ஒளிர்|இருள்|நான் கணினியில் இருக்கும்போது மட்டும் வேகத்தைக் குறை|மொழி (மீண்டும் திறந்தபின்)|பதிவிறக்கம் தொடங்கும்போது முன்னேற்றச் சாளரம் காட்டு|எண்களைச் சரிபார்க்கவும்|சரி
+அட்டவணையைப் பயன்படுத்து|தொடங்கும் நேரம் (HH:MM)|நிறுத்தும் நேரம் (வெற்று = இல்லை)|ஒருமுறைக்கான தேதி (YYYY-MM-DD)|வாரந்தோறும்:|ஒருமுறை|திங்|செவ்|புத|வியா|வெள்|சனி|ஞாயி|வரிசை முடிந்ததும்|எதுவும் இல்லை|கணினியை அணை|உறக்கம்|ஆழ்உறக்கம்|செயலியை மூடு|செயல்படுத்து|நேரம், தேதி, நாட்களைச் சரிபார்க்கவும்|வரிசை முடிந்தது|{n} வினாடிகளில் {action}
+புதிய கடவுச்சொல் (மறந்தால் கோப்புகள் போய்விடும்):|பெட்டகக் கடவுச்சொல்:|மீண்டும் தட்டச்சு செய்:|கடவுச்சொற்கள் பொருந்தவில்லை|தவறான கடவுச்சொல்|முதலில் முடிந்த பதிவிறக்கங்களைத் தேரவும்|பதிவிறக்கங்களுக்குத் திருப்பு
+{n} பதிவிறக்கங்கள்|வரிசை இயங்குகிறது|திற / முன்னேற்றம்|அனைத்தையும் தேர்|மேலே / கீழே நகர்த்து|வலச் சொடுக்கு மெனு|பகுதிகளுக்கிடையே செல்|சாளரத்தை மூடு|காட்டு
+மூடு|இணைப்புகள்|பகுதிகள்|கோப்புகள்|சகாக்கள்|டிராக்கர்கள்|துண்டுகள்|பதிவிறங்கியது|வேகம்|உள்ளது|இறக்கம்|ஏற்றம்|நிரல்|அமை
+கருவிப்பட்டை|வகைகள்|நிலைப்பட்டை|நெடுவரிசைகள்|மொழி|மொழியை மாற்ற செயலியை மீண்டும் திறக்கவும்."""
+
+TABLES["te"] = """పనులు|ఫైల్|డౌన్‌లోడ్‌లు|వీక్షణ|సహాయం
+లింక్ చేర్చు|ఫోల్డర్ తెరువు|నిష్క్రమించు|తెరువు|పురోగతి|కొనసాగించు|ఆపు|తీసివేయి|ఖజానాకు తరలించు|అన్నీ ఆపు|క్యూ ప్రారంభించు|క్యూ ఆపు|కొత్త క్యూ|క్యూ తొలగించు|పూర్తైనవి తీసివేయి|ఖజానా|షెడ్యూలర్|ఎంపికలు|బ్రౌజర్‌కు చేర్చు|కీబోర్డ్ సత్వరమార్గాలు|సమస్య తెలపండి|గురించి|తొలగించు|పూర్తైనవి తొలగించు|క్యూకు చేర్చు|క్యూ నుండి తీయి|పైకి|కిందికి|చిరునామా కాపీ
+అన్ని డౌన్‌లోడ్‌లు|వీడియో|సంగీతం|ప్రోగ్రాములు|కుదించినవి|పత్రాలు|టోరెంట్లు|ఇతర|పూర్తికానివి|పూర్తైనవి|ప్రధాన క్యూ
+ఫైల్ పేరు|పరిమాణం|స్థితి|మిగిలిన సమయం|వేగం|చేర్చిన సమయం
+క్యూలో|వేచి ఉంది|షెడ్యూల్ చేయబడింది|డౌన్‌లోడ్ అవుతోంది|ఆగింది|పూర్తయింది|విఫలం|ఖజానాలో|ఇప్పటికే డౌన్‌లోడ్ అయింది
+చిరునామా|వీడియో నాణ్యత|ఆడియో భాష|మొత్తం ప్లేలిస్ట్|క్యూ|ఇప్పుడే డౌన్‌లోడ్|తర్వాత డౌన్‌లోడ్|రద్దు|.torrent తెరువు|డౌన్‌లోడ్|ఫైళ్లు ఎంచుకోండి
+చిరునామా http://, https:// లేదా ftp:// తో మొదలవ్వాలి
+జాబితా నుండి {n} తీసివేయాలా? ఫైళ్లు PCలోనే ఉంటాయి.
+క్యూ పేరు:|ముందు ఎడమవైపు ఒక క్యూ ఎంచుకోండి (ప్రధానం కాదు)|ఈ క్యూ తొలగించాలా? డౌన్‌లోడ్‌లు జాబితాలో ఉంటాయి.
+ఇక్కడ భద్రపరచు|వేగ పరిమితి KB/s (0 = లేదు)|ఫైల్‌కు కనెక్షన్లు (1-16)|క్యూ: ఒకేసారి ఫైళ్లు (1-8)|టోరెంట్: పూర్తయ్యాక ఎన్ని నిమిషాలు పంచాలి|వెతుకు|డిఫాల్ట్ వీడియో నాణ్యత|Windows తో ప్రారంభించు|థీమ్|Windows లాగా|లేత|ముదురు|నేను PC వాడుతున్నప్పుడే వేగం పరిమితం చేయి|భాష (మళ్లీ తెరిచాక)|డౌన్‌లోడ్ మొదలవగానే పురోగతి విండో చూపు|సంఖ్యలు సరిచూడండి|సరే
+షెడ్యూల్ వాడు|ప్రారంభ సమయం (HH:MM)|ఆపే సమయం (ఖాళీ = ఎప్పటికీ కాదు)|ఒక్కసారి తేదీ (YYYY-MM-DD)|ప్రతి వారం:|ఒక్కసారి|సోమ|మంగళ|బుధ|గురు|శుక్ర|శని|ఆది|క్యూ పూర్తయ్యాక|ఏమీ లేదు|PC ఆపివేయి|స్లీప్|హైబర్నేట్|యాప్ మూసివేయి|వర్తింపజేయి|సమయాలు, తేదీ, రోజులు సరిచూడండి|క్యూ పూర్తయింది|{n} సెకన్లలో {action}
+కొత్త పాస్‌వర్డ్ (మరిచిపోతే ఫైళ్లు పోతాయి):|ఖజానా పాస్‌వర్డ్:|మళ్లీ టైప్ చేయండి:|పాస్‌వర్డ్‌లు సరిపోలలేదు|తప్పు పాస్‌వర్డ్|ముందు పూర్తైన డౌన్‌లోడ్‌లు ఎంచుకోండి|డౌన్‌లోడ్‌లకు తిరిగి తరలించు
+{n} డౌన్‌లోడ్‌లు|క్యూ నడుస్తోంది|తెరువు / పురోగతి|అన్నీ ఎంచుకో|పైకి / కిందికి|కుడి క్లిక్ మెనూ|భాగాల మధ్య కదలండి|విండో మూసివేయి|చూపు
+మూసివేయి|కనెక్షన్లు|భాగాలు|ఫైళ్లు|పీర్లు|ట్రాకర్లు|ముక్కలు|డౌన్‌లోడ్ అయినది|వేగం|ఉంది|డౌన్|అప్|ప్రోగ్రామ్|అమర్చు
+టూల్‌బార్|వర్గాలు|స్థితి పట్టీ|నిలువు వరుసలు|భాష|భాష మార్చడానికి యాప్‌ను మళ్లీ తెరవండి."""
+
+TABLES["mr"] = """कामे|फाइल|डाउनलोड|दृश्य|मदत
+लिंक जोडा|फोल्डर उघडा|बाहेर पडा|उघडा|प्रगती|पुन्हा सुरू करा|थांबवा|काढा|तिजोरीत ठेवा|सर्व थांबवा|रांग सुरू करा|रांग थांबवा|नवी रांग|रांग हटवा|पूर्ण झालेले काढा|तिजोरी|वेळापत्रक|पर्याय|ब्राउझरमध्ये जोडा|कीबोर्ड शॉर्टकट|अडचण कळवा|विषयी|हटवा|पूर्ण झालेले हटवा|रांगेत जोडा|रांगेतून काढा|वर न्या|खाली न्या|पत्ता कॉपी करा
+सर्व डाउनलोड|व्हिडिओ|संगीत|प्रोग्राम|संकुचित|दस्तऐवज|टोरेंट|इतर|अपूर्ण|पूर्ण|मुख्य रांग
+फाइलचे नाव|आकार|स्थिती|उरलेला वेळ|वेग|जोडले
+रांगेत|प्रतीक्षेत|नियोजित|डाउनलोड होत आहे|थांबवले|झाले|अयशस्वी|तिजोरीत|आधीच डाउनलोड झाले
+पत्ता|व्हिडिओ गुणवत्ता|ऑडिओ भाषा|संपूर्ण प्लेलिस्ट|रांग|आत्ता डाउनलोड करा|नंतर डाउनलोड करा|रद्द करा|.torrent उघडा|डाउनलोड करा|फाइल्स निवडा
+पत्ता http://, https:// किंवा ftp:// ने सुरू व्हावा
+यादीतून {n} काढायचे? फाइल्स PC वर राहतील.
+रांगेचे नाव:|आधी डावीकडून एक रांग निवडा (मुख्य नाही)|ही रांग हटवायची? डाउनलोड यादीत राहतील.
+येथे जतन करा|वेग मर्यादा KB/s (0 = नाही)|प्रति फाइल जोडण्या (1-16)|रांग: एकावेळी फाइल्स (1-8)|टोरेंट: पूर्ण झाल्यावर किती मिनिटे शेअर|निवडा|मूळ व्हिडिओ गुणवत्ता|Windows सोबत सुरू करा|थीम|Windows प्रमाणे|फिकट|गडद|मी PC वापरत असतानाच वेग मर्यादित करा|भाषा (पुन्हा उघडल्यावर)|डाउनलोड सुरू होताच प्रगती विंडो दाखवा|आकडे तपासा|ठीक
+वेळापत्रक वापरा|डाउनलोड सुरू करा (HH:MM)|डाउनलोड थांबवा (रिकामे = कधीच नाही)|एकदाची तारीख (YYYY-MM-DD)|दर आठवड्याला:|एकदा|सोम|मंगळ|बुध|गुरु|शुक्र|शनि|रवि|रांग संपल्यावर|काही नाही|PC बंद करा|स्लीप|हायबरनेट|अ‍ॅप बंद करा|लागू करा|वेळा, तारीख आणि दिवस तपासा|रांग संपली|{n} सेकंदांत {action}
+नवा पासवर्ड (विसरल्यास फाइल्स जातील):|तिजोरीचा पासवर्ड:|पुन्हा टाइप करा:|पासवर्ड जुळत नाहीत|चुकीचा पासवर्ड|आधी पूर्ण झालेले डाउनलोड निवडा|डाउनलोडमध्ये परत आणा
+{n} डाउनलोड|रांग चालू आहे|उघडा / प्रगती|सर्व निवडा|वर / खाली न्या|उजवे-क्लिक मेनू|भागांमध्ये फिरा|विंडो बंद करा|दाखवा
+बंद करा|जोडण्या|भाग|फाइल्स|पीअर|ट्रॅकर|तुकडे|डाउनलोड झालेले|वेग|आहे|डाउन|अप|प्रोग्राम|सेट करा
+टूलबार|वर्ग|स्थिती पट्टी|स्तंभ|भाषा|भाषा बदलण्यासाठी अ‍ॅप पुन्हा उघडा."""

@@ -14,7 +14,7 @@
     menu = document.createElement("div");
     menu.style.cssText = "display:none;flex-direction:column;gap:2px;margin-top:3px;background:#1e1e2e;padding:4px;border-radius:6px";
     lang = document.createElement("select");
-    ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"].forEach(v => lang.add(new Option(v || "Audio", v)));
+    ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"].forEach(v => lang.add(new Option(v || chrome.i18n.getMessage("audio"), v)));
     menu.append(lang);
     ["Best", "1080", "720", "480", "360", "240", "144", "MP3"].forEach(q => {
       const b = document.createElement("button");
@@ -23,7 +23,7 @@
       b.onclick = () => {
         menu.style.display = "none";
         chrome.runtime.sendMessage({url: location.href, quality: q, lang: lang.value}, ok => {
-          main.textContent = ok ? "✓ Added" : "Open the SI app";
+          main.textContent = ok ? "✓ " + chrome.i18n.getMessage("added") : chrome.i18n.getMessage("openShort");
           setTimeout(() => main.textContent = "⬇ SI Download", 2500);
         });
       };

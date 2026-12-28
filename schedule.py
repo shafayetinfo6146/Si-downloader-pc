@@ -1,5 +1,5 @@
 """When to start and stop the queue, and what Windows should do afterwards."""
-import ctypes, datetime, subprocess, sys
+import ctypes, datetime, os, shlex, subprocess, sys
 
 DEFAULT = {"on": False, "start": "23:00", "stop": "", "repeat": "daily", "days": [0, 1, 2, 3, 4, 5, 6],
            "date": "", "after": "nothing", "fired": {}}
@@ -42,8 +42,19 @@ def due(s, now):
     return None
 
 
+UNIX_POWER = {
+    "linux": {"shutdown": ["systemctl", "poweroff"], "sleep": ["systemctl", "suspend"],
+              "hibernate": ["systemctl", "hibernate"]},
+    "darwin": {"shutdown": ["osascript", "-e", 'tell app "System Events" to shut down'],
+               "sleep": ["pmset", "sleepnow"], "hibernate": ["pmset", "sleepnow"]},
+}
+
+
 def power(action):
     if sys.platform != "win32":
+        command = UNIX_POWER.get(sys.platform, {}).get(action)
+        if command:
+            subprocess.Popen(command)
         return
     if action == "shutdown":
         subprocess.Popen(["shutdown", "/s", "/t", "0"])
@@ -57,10 +68,33 @@ def keep_awake(on):
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
 
 
+def _login_file():
+    """Where Linux and macOS look for programs to start at login, and what to write there."""
+    program = sys.executable
+    if sys.platform == "darwin":
+        from xml.sax.saxutils import escape
+        return (os.path.expanduser("~/Library/LaunchAgents/com.shafayet.sidownloader.plist"),
+                '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
+                '<key>Label</key><string>com.shafayet.sidownloader</string>'
+                f'<key>ProgramArguments</key><array><string>{escape(program)}</string><string>--hidden</string></array>'
+                '<key>RunAtLoad</key><true/></dict></plist>\n')
+    return (os.path.expanduser("~/.config/autostart/si-downloader.desktop"),
+            f"[Desktop Entry]\nType=Application\nName=SI Downloader\nExec={shlex.quote(program)} --hidden\n")
+
+
 def autostart(command=None, value=None):
-    """Reads the start-with-Windows setting, or sets it when value is True or False."""
+    """Reads the start-at-login setting, or sets it when value is True or False."""
     if sys.platform != "win32":
-        return False
+        path, text = _login_file()
+        if value is None:
+            return os.path.exists(path)
+        if value:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        elif os.path.exists(path):
+            os.remove(path)
+        return value
     import winreg
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
         if value is None:

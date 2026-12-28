@@ -1,0 +1,60 @@
+{
+ "audio": {
+  "message": "ఆడియో"
+ },
+ "playlist": {
+  "message": "ప్లేలిస్ట్"
+ },
+ "login": {
+  "message": "నా లాగిన్ వాడు"
+ },
+ "page": {
+  "message": "ఈ పేజీని డౌన్‌లోడ్ చేయి"
+ },
+ "all": {
+  "message": "పేజీలోని అన్ని వీడియోలు"
+ },
+ "catch": {
+  "message": "బ్రౌజర్ డౌన్‌లోడ్‌లను పట్టుకో"
+ },
+ "selected": {
+  "message": "ఎంచుకున్నవి డౌన్‌లోడ్ చేయి"
+ },
+ "openApp": {
+  "message": "ముందుగా SI Downloader యాప్ తెరవండి"
+ },
+ "added": {
+  "message": "చేర్చబడింది"
+ },
+ "scrolling": {
+  "message": "వీడియోల కోసం పేజీ స్క్రోల్ అవుతోంది..."
+ },
+ "reload": {
+  "message": "పేజీని రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి"
+ },
+ "found": {
+  "message": "$N$ దొరికాయి",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "none": {
+  "message": "ఈ పేజీలో వీడియోలు లేవు"
+ },
+ "addedCount": {
+  "message": "$N$ చేర్చబడ్డాయి",
+  "placeholders": {
+   "n": {
+    "content": "$1"
+   }
+  }
+ },
+ "openShort": {
+  "message": "SI యాప్ తెరవండి"
+ },
+ "menu": {
+  "message": "SI Downloader తో డౌన్‌లోడ్ చేయి"
+ }
+}

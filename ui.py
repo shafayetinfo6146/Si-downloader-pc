@@ -1,5 +1,5 @@
 """The main window."""
-import datetime, json, os, platform, sys, threading, tkinter as tk, urllib.parse, webbrowser
+import datetime, json, os, platform, subprocess, sys, threading, tkinter as tk, urllib.parse, webbrowser
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import engine, manager, paths, progress, rtl, schedule, tray, vault
 import lang as languages
@@ -43,6 +43,14 @@ def windows_is_dark():
             return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
     except (ImportError, OSError):
         return False
+
+
+def open_path(path):
+    """Opens a file or folder with whatever the system uses for it."""
+    if hasattr(os, "startfile"):
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
 
 
 def keys(win, ok=None):
@@ -357,13 +365,12 @@ def run(core):
 
     def play(_=None):
         for key in selected():
-            if path_of(key) and hasattr(os, "startfile"):
-                os.startfile(path_of(key))
+            if path_of(key):
+                open_path(path_of(key))
 
     def show_folder():
         os.makedirs(settings["folder"], exist_ok=True)
-        if hasattr(os, "startfile"):
-            os.startfile(settings["folder"])
+        open_path(settings["folder"])
 
     def copy_address():
         root.clipboard_clear()
@@ -372,8 +379,7 @@ def run(core):
     def add_extension():
         root.clipboard_clear()
         root.clipboard_append(core.EXT_DIR)
-        if hasattr(os, "startfile"):
-            os.startfile(os.path.join(core.HERE, "help.html"))
+        open_path(os.path.join(core.HERE, "help.html"))
 
     def options():
         win = tk.Toplevel(root)
@@ -812,6 +818,9 @@ def run(core):
             context.tk_popup(event.x_root, event.y_root)
 
     table.bind("<Button-3>", popup)
+    if sys.platform == "darwin":  # the right button has another number on a Mac
+        table.bind("<Button-2>", popup)
+        table.bind("<Control-Button-1>", popup)
 
     def menu_key(_=None):
         """The right-click menu, opened from the keyboard under the selected row."""
