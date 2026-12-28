@@ -8,7 +8,7 @@ OutputBaseFilename=SI-Downloader-Setup
 [Files]
 Source: "dist\*.exe"; DestDir: "{app}"
 Source: "bin\*.exe"; DestDir: "{app}"
-Source: "extension\*"; DestDir: "{%USERPROFILE}\SI Downloader Extension"
+Source: "extension\*"; DestDir: "{%USERPROFILE}\SI Downloader Extension"; Flags: recursesubdirs createallsubdirs
 Source: "help.html"; DestDir: "{app}"
 [Icons]
 Name: "{autoprograms}\SI Downloader"; Filename: "{app}\SIDownloader.exe"
