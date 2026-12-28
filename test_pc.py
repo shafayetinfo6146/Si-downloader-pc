@@ -92,15 +92,19 @@ try:
     time.sleep(3)
     from PIL import ImageGrab
     ImageGrab.grab().save("out/app.png")
-    app.kill()
-    app.wait(timeout=30)
+    # the one-file exe runs as two processes, so end both
+    subprocess.run(["taskkill", "/F", "/IM", "SIDownloader.exe"], check=True, timeout=60)
+    check("পরীক্ষার জন্য অ্যাপ পুরো বন্ধ হয়েছে", wait(lambda: not port_open(), 30))
     import json
     chosen = os.path.join(os.environ["APPDATA"], "SI Downloader", "settings.json")
     settings = json.load(open(chosen, encoding="utf-8")) if os.path.exists(chosen) else {}
     json.dump({**settings, "language": "ar"}, open(chosen, "w", encoding="utf-8"))
     app = subprocess.Popen([os.path.join(root, "SIDownloader.exe")])
     alive = wait(port_open, 60) and subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=90).returncode == 0
-    check("আরবি ভাষায় ডান-থেকে-বাম চেহারায় অ্যাপ চলে", alive)
+    subprocess.run([os.path.join(root, "SIDownloader.exe"), "/d", "http://127.0.0.1:9/ar.zip", "/a"], timeout=60)
+    title = "التقدم - SI Downloader"  # the progress window, named in Arabic
+    check("আরবি ভাষায় ডান-থেকে-বাম চেহারায় অ্যাপ চলে",
+          alive and wait(lambda: ctypes.windll.user32.FindWindowW(None, title), 30))
     time.sleep(3)
     ImageGrab.grab().save("out/rtl.png")
 except BaseException as e:
@@ -109,6 +113,7 @@ except BaseException as e:
         traceback.print_exc()
     raise
 finally:
+    subprocess.run(["taskkill", "/F", "/IM", "SIDownloader.exe"], capture_output=True)
     open("out/report.txt", "w", encoding="utf-8").write("\n\n".join(report) or "Test did not start")
     if app:
         app.kill()

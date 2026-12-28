@@ -638,7 +638,7 @@ def run(core):
     def shortcuts():
         messagebox.showinfo(tr("Keyboard shortcuts"), "\n".join(f"{k}:  {tr(what)}" for k, what in SHORTCUTS))
 
-    bar = tk.Menu(root)
+    bar = tk.Menu(root, tearoff=0)
     for title, entries in [
         ("Tasks", [("Add URL", add_dialog), ("Open folder", show_folder), ("Quit", lambda: quit_app())]),
         ("File", [("Open", play), ("Progress", show_progress), ("Resume", resume), ("Stop", stop), ("Remove", remove),
@@ -691,7 +691,7 @@ def run(core):
     for code, name in languages.NAMES.items():
         language_menu.add_radiobutton(label=name, value=code, variable=language_var, command=set_language)
     view_menu.add_cascade(label=tr("Language"), menu=language_menu)
-    bar.insert_cascade(2, label=tr("View"), menu=view_menu, underline=0 if settings["language"] == "en" else -1)
+    bar.insert_cascade(3, label=tr("View"), menu=view_menu, underline=0 if settings["language"] == "en" else -1)
     root.configure(menu=bar)
 
     tools = ttk.Frame(root, padding=6)
