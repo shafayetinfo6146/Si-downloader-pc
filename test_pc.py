@@ -46,6 +46,9 @@ try:
                     "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=sitest-magnet"], timeout=60)
     listed = lambda: subprocess.run([os.path.join(root, "si-cli.exe"), "list"], capture_output=True, timeout=60).stdout
     check("magnet লিংক খোলা অ্যাপের তালিকায় যায়", wait(lambda: b"magnet:?xt=urn:btih:" in listed(), 30))
+    import ctypes
+    check("নতুন ডাউনলোডে অগ্রগতির জানালা খোলে",
+          wait(lambda: ctypes.windll.user32.FindWindowW(None, "Progress - SI Downloader"), 30))
     check("কমান্ড লাইন অ্যাপের সাথে কথা বলে",
           subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=60).returncode == 0)
     subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",

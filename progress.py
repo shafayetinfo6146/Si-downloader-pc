@@ -48,7 +48,10 @@ class Window:
     def __init__(self, root, item, pause, resume, closed):
         self.key, self.closed, self.seen_running, self.pieces = item["id"], closed, False, None
         self.top = tk.Toplevel(root)
-        self.top.title("SI Downloader")
+        self.top.title(tr("Progress") + " - SI Downloader")
+        # come up in front, also over the browser, without staying there
+        self.top.attributes("-topmost", True)
+        self.top.after(600, lambda: self.top.winfo_exists() and self.top.attributes("-topmost", False))
         self.top.geometry("600x420")
         self.top.protocol("WM_DELETE_WINDOW", self.close)
         head = ttk.Frame(self.top, padding=8)
