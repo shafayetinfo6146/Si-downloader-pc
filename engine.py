@@ -153,8 +153,8 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
         report()
         if ranged:
             save()
-        for t in threads:
-            t.join(0.3)
+        # one short wait in all, not one per connection, so the numbers stay fresh
+        next((t for t in threads if t.is_alive()), threads[0]).join(0.3)
     if errors or stopped():
         if ranged:
             save()

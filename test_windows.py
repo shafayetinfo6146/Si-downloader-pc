@@ -23,7 +23,7 @@ class Slow(BaseHTTPRequestHandler):
         try:
             for i in range(a, b, 65536):
                 self.wfile.write(data[i:min(i + 65536, b)])
-                time.sleep(0.05)
+                time.sleep(0.15)
         except OSError:
             pass
 
