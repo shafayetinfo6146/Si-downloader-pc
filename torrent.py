@@ -41,7 +41,39 @@ def _params(source):
     return params
 
 
-def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, seen=None, seed_minutes=0):
+def snapshot(handle):
+    """What the progress window shows. A part libtorrent cannot give is simply left out."""
+    out = {}
+
+    def files():
+        info, got = handle.torrent_file(), handle.file_progress()
+        store = info.files()
+        return [(store.file_path(i), store.file_size(i), got[i]) for i in range(store.num_files())]
+
+    def peers():
+        return [(f"{p.ip[0]}:{p.ip[1]}", p.client.decode("utf-8", "replace") if isinstance(p.client, bytes)
+                 else str(p.client), p.progress, p.down_speed, p.up_speed) for p in handle.get_peer_info()[:200]]
+
+    def trackers():
+        rows = []
+        for t in handle.trackers():
+            parts = [x for end in t.get("endpoints", []) for x in [end, *end.get("info_hashes", [])]]
+            message = next((x["message"] for x in parts if x.get("message")), "")
+            fails = any(x.get("fails") for x in parts)
+            rows.append((t["url"], message or ("Error" if fails else "OK" if t.get("verified") else "Waiting")))
+        return rows
+
+    for name, get in (("files", files), ("peers", peers), ("trackers", trackers),
+                      ("pieces", lambda: list(handle.status().pieces))):
+        try:
+            out[name] = get()
+        except Exception:
+            pass
+    return out
+
+
+def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, seen=None, seed_minutes=0,
+             detail=None, watched=lambda: True):
     """Returns (info hash, path). path is None when seen(hash) says it is already on the PC.
 
     progress(done, total, speed, note); choose(names) returns the wanted indexes or None.
@@ -53,7 +85,12 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
     params.flags &= ~(lt.torrent_flags.auto_managed | lt.torrent_flags.paused)
     handle = ses.add_torrent(params)
 
+    def report():
+        if detail and watched():
+            detail(snapshot(handle))
+
     def wait(seconds=0.5):
+        report()
         if stopped():
             raise engine.Cancelled()
         ses.apply_settings({"download_rate_limit": int(limit())})
@@ -82,6 +119,7 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
         while True:
             status = wait()
             if status.is_finished or status.is_seeding:
+                report()
                 break
             progress(status.total_wanted_done, status.total_wanted, status.download_rate,
                      f"{status.num_peers} peers")
@@ -89,6 +127,7 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
         while time.time() < until and not stopped():
             status = handle.status()
             progress(status.total_wanted_done, status.total_wanted, status.upload_rate, "Seeding")
+            report()
             time.sleep(1)
         return key, os.path.join(folder, info.name())
     finally:

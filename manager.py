@@ -8,7 +8,8 @@ CATEGORIES = {
     "Compressed": "zip rar 7z tar gz bz2 xz iso",
     "Documents": "pdf doc docx xls xlsx ppt pptx txt epub csv",
 }
-FILTERS = ["All downloads", *CATEGORIES, "Torrents", "Other", "Unfinished", "Finished", "Main queue"]
+FILTERS = ["All downloads", *CATEGORIES, "Torrents", "Other", "Unfinished", "Finished"]
+MAIN = "Main queue"
 ACTIVE = ("Waiting", "Scheduled", "Downloading")
 
 
@@ -25,6 +26,10 @@ def category(item):
     return "Other"
 
 
+def queue_of(item):
+    return item.get("queue") or MAIN
+
+
 def matches(item, view):
     if view == "All downloads":
         return True
@@ -32,8 +37,8 @@ def matches(item, view):
         return item["status"] not in ("Done", "In vault", "Duplicate")
     if view == "Finished":
         return item["status"] in ("Done", "In vault")
-    if view == "Main queue":
-        return item["queued"]
+    if view.startswith("q:"):
+        return item["queued"] and queue_of(item) == view[2:]
     return category(item) == view
 
 
@@ -42,8 +47,10 @@ class Manager:
         """start(run, item, cookies) begins a download, stop(run) cancels it."""
         self.store, self._start, self._stop = store, start, stop
         self.items, self.runs, self.cookies = [], {}, {}
-        self.queue_on, self.parallel, self.count = False, 1, 0
-        self.ran = self.completed = False  # did this queue run download, and end by itself
+        self.count, self.details = 0, {}
+        self.queues = {MAIN: 1}  # name -> files at once
+        self.on = {}  # running queue -> has it downloaded anything yet
+        self.finished = []  # queues that ran out of work by themselves
         try:
             with open(store, encoding="utf-8") as f:
                 self.items = json.load(f)
@@ -68,7 +75,7 @@ class Manager:
         item = {"id": f"{time.time_ns()}-{self.count}", "url": url, "kind": kind, "name": "", "path": "",
                 "status": "Queued" if later else "Waiting", "queued": later, "size": 0, "progress": "",
                 "rate": "", "eta": "", "note": "", "run": None, "added": time.strftime("%d %b %H:%M"),
-                "quality": "1080", "playlist": False, "lang": "", "referer": "", **extra}
+                "quality": "1080", "playlist": False, "lang": "", "referer": "", "queue": MAIN, **extra}
         self.items.append(item)
         if cookies:
             self.cookies[item["id"]] = cookies  # kept in memory only, never saved
@@ -84,6 +91,7 @@ class Manager:
         self.count += 1
         item["run"] = run = f"{key}#{self.count}"  # a fresh key, so an old cancel cannot hit it
         item.update(status="Waiting", note="")
+        self.details.pop(key, None)
         self.runs[run] = item
         self._start(run, item, self.cookies.get(key))
 
@@ -100,7 +108,8 @@ class Manager:
         self.save()
 
     def stop_all(self):
-        self.queue_on = self.ran = self.completed = False
+        self.on.clear()
+        self.finished.clear()
         for item in self.items:
             if item["status"] in ACTIVE:
                 self.stop(item["id"])
@@ -109,17 +118,45 @@ class Manager:
         self.stop(key)
         self.items = [i for i in self.items if i["id"] != key]
         self.cookies.pop(key, None)
+        self.details.pop(key, None)
         self.save()
 
-    def enqueue(self, key, on=True):
+    def enqueue(self, key, on=True, name=None):
         item = self.get(key)
         if item and item["status"] not in ("Done", "In vault"):
-            item["queued"] = on
+            item["queued"], item["queue"] = on, name or queue_of(item)
             if on and not item["run"]:
                 item["status"] = "Queued"
             elif not on and item["status"] == "Queued":
                 item["status"] = "Stopped"
             self.save()
+
+    def start_queue(self, name):
+        for item in self.items:
+            if item["queued"] and queue_of(item) == name and item["status"] in ("Stopped", "Failed"):
+                item["status"] = "Queued"
+        self.on[name] = False
+        if name in self.finished:
+            self.finished.remove(name)
+
+    def stop_queue(self, name):
+        self.on.pop(name, None)
+        for item in list(self.items):
+            if item["queued"] and queue_of(item) == name and item["run"]:
+                self.stop(item["id"])
+                self.enqueue(item["id"])
+
+    def delete_queue(self, name):
+        if name == MAIN:
+            return
+        self.stop_queue(name)
+        for item in self.items:
+            if queue_of(item) == name:
+                if item["queued"] and item["status"] == "Queued":
+                    item["status"] = "Stopped"
+                item["queued"], item["queue"] = False, MAIN
+        self.queues.pop(name, None)
+        self.save()
 
     def move(self, key, step):
         i = next((n for n, x in enumerate(self.items) if x["id"] == key), None)
@@ -128,20 +165,24 @@ class Manager:
             self.save()
 
     def tick(self):
-        """Starts the next queued downloads while the queue is on."""
-        if not self.queue_on:
-            return
-        running = sum(1 for i in self.items if i["queued"] and i["run"])
-        for item in self.items:
-            if running >= self.parallel:
-                return
-            if item["queued"] and not item["run"] and item["status"] == "Queued":
-                self.start(item["id"])
-                self.ran = True
-                running += 1
-        if not running:
-            self.queue_on = False
-            self.completed, self.ran = self.ran, False
+        """Starts the next downloads of every running queue."""
+        for name in list(self.on):
+            mine = [i for i in self.items if i["queued"] and queue_of(i) == name]
+            running = sum(1 for i in mine if i["run"])
+            for item in mine:
+                if running >= self.queues.get(name, 1):
+                    break
+                if not item["run"] and item["status"] == "Queued":
+                    self.start(item["id"])
+                    self.on[name] = True
+                    running += 1
+            if not running and self.on.pop(name):
+                self.finished.append(name)
+
+    def detail(self, run, data):
+        item = self.runs.get(run)
+        if item:
+            self.details[item["id"]] = data
 
     def meta(self, run, size, eta):
         item = self.runs.get(run)
@@ -163,6 +204,7 @@ class Manager:
         if name and not item["path"]:
             item["name"] = name
         if state.startswith("Done"):
+            self.details.pop(item["id"], None)
             item.update(status="Done", note=state[5:], progress="100%", queued=False)
         elif state.startswith("ডুপ্লিকেট"):
             item.update(status="Duplicate", note=state, queued=False)

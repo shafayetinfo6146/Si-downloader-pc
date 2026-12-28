@@ -75,7 +75,10 @@ try:
         ctx.close()
     check("টরেন্ট লাইব্রেরি ইনস্টল করা অ্যাপে চালু হয়",
           subprocess.run([os.path.join(root, "SIDownloader.exe"), "--check-torrent"], timeout=60).returncode == 0)
-    check("টরেন্ট ডাউনলোড কাজ করে", subprocess.run([sys.executable, "test_torrent.py"], timeout=300).returncode == 0)
+    check("টরেন্ট ডাউনলোড কাজ করে (ফাইল, পিয়ার, ট্র্যাকার, টুকরোর তথ্যসহ)",
+          subprocess.run([sys.executable, "test_torrent.py"], timeout=300).returncode == 0)
+    check("অগ্রগতির জানালা আর একাধিক কিউ কাজ করে",
+          subprocess.run([sys.executable, "test_windows.py"], timeout=300).returncode == 0)
     time.sleep(3)
     from PIL import ImageGrab
     ImageGrab.grab().save("out/app.png")

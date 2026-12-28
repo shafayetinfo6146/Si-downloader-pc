@@ -14,6 +14,7 @@ HISTORY = os.path.join(paths.DATA, "history.json")
 lock, active = threading.Lock(), set()
 speed = [0]  # bytes per second, 0 = no limit
 seeding = [0]  # minutes to keep sharing a finished torrent
+watching = set()  # ids of downloads whose progress window is open
 FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
 jobs, slots, cancelled = queue.Queue(), threading.Semaphore(8), set()
 folder = paths.DOWNLOADS
@@ -23,6 +24,16 @@ class Quiet:
     def debug(self, m): pass
     def warning(self, m): pass
     def error(self, m): pass
+
+
+def watched(key):
+    return key.split("#")[0] in watching
+
+
+def tell(key, data):
+    """Sends details to the progress window, when one is open."""
+    if watched(key):
+        jobs.put(("detail", key, data))
 
 
 def load_history():
@@ -125,6 +136,8 @@ def options(quality, playlist, target, hook, lang=""):
 
 
 def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
+    streams = {}  # video and sound arrive as separate files
+
     def hook(d):
         if key in cancelled:
             raise yt_dlp.utils.DownloadCancelled()
@@ -134,6 +147,9 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
         name = os.path.basename(d.get("filename", ""))
         jobs.put(("meta", key, total, d.get("eta")))
         jobs.put(("update", key, name, f"{pct}  {speed}"))
+        parts = f"{d['fragment_index']}/{d['fragment_count']}" if d.get("fragment_count") else ""
+        streams[name] = (name, d.get("downloaded_bytes") or 0, total or 0, d.get("speed") or 0, d.get("eta"), parts)
+        tell(key, {"streams": list(streams.values())[-50:]})
     while at and time.time() < at and key not in cancelled:
         time.sleep(1)
     with slots:
@@ -210,7 +226,8 @@ def file_worker(key, url, referer, target, at=None):
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
                 path = engine.download(url, target, progress, lambda: key in cancelled,
-                                       lambda: speed[0], referer)
+                                       lambda: speed[0], referer,
+                                       lambda rows: tell(key, {"connections": rows}))
                 remember(k, path)
                 jobs.put(("file", key, path))
                 jobs.put(("update", key, os.path.basename(path), "Done"))
@@ -258,7 +275,8 @@ def torrent_worker(key, source, target, ask=True):
             if key in cancelled:
                 raise engine.Cancelled()
             info_hash, path = torrent.download(source, target, progress, lambda: key in cancelled,
-                                               lambda: speed[0], choose if ask else None, seen, seeding[0])
+                                               lambda: speed[0], choose if ask else None, seen, seeding[0],
+                                               lambda data: tell(key, data), lambda: watched(key))
             if path is None:
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
@@ -294,7 +312,7 @@ def show_running(link=None):
     """Hands a link to the copy that is already open, or just shows its window."""
     import cli
     try:
-        cli.call({"action": "add", "url": link} if link else {"action": "show"})
+        cli.call({"action": "add", "url": link, "popup": True} if link else {"action": "show"})
     except (RuntimeError, OSError, ValueError):
         pass
 

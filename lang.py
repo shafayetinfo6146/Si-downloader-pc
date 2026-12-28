@@ -11,7 +11,7 @@ TABLES = {"bn": {
     "Move up": "ওপরে নিন", "Move down": "নিচে নিন", "Copy address": "লিংক কপি",
     "All downloads": "সব ডাউনলোড", "Video": "ভিডিও", "Music": "গান", "Programs": "প্রোগ্রাম",
     "Compressed": "জিপ ফাইল", "Documents": "ডকুমেন্ট", "Torrents": "টরেন্ট", "Other": "অন্যান্য",
-    "Unfinished": "অসমাপ্ত", "Finished": "সম্পন্ন", "Main queue": "মূল কিউ",
+    "Unfinished": "অসমাপ্ত", "Finished": "সম্পন্ন",
     "File name": "ফাইলের নাম", "Size": "সাইজ", "Status": "অবস্থা", "Time left": "বাকি সময়",
     "Transfer rate": "গতি", "Added": "যোগের সময়",
     "Queued": "কিউতে", "Waiting": "অপেক্ষায়", "Scheduled": "শিডিউল করা", "Stopped": "থামানো",
@@ -26,6 +26,13 @@ TABLES = {"bn": {
     "Browse": "বাছুন", "Default video quality": "ডিফল্ট ভিডিওর মান",
     "Start with Windows": "Windows-এর সাথে চালু", "Dark mode": "ডার্ক মোড",
     "Language (after restart)": "ভাষা (আবার চালু করলে)", "OK": "ঠিক আছে", "Show": "দেখান",
+    "Progress": "অগ্রগতি", "Close": "জানালা বন্ধ", "Connections": "সংযোগ", "Parts": "অংশ", "Files": "ফাইল",
+    "Peers": "পিয়ার", "Trackers": "ট্র্যাকার", "Pieces": "টুকরো", "Downloaded": "নেমেছে", "Speed": "গতি",
+    "Has": "আছে", "Down": "নামছে", "Up": "উঠছে", "Program": "প্রোগ্রাম", "Queue": "কিউ",
+    "New queue": "নতুন কিউ", "Delete queue": "কিউ মুছুন", "Name of the queue:": "কিউর নাম:",
+    "Main queue": "মূল কিউ", "Select a queue on the left first (not the main one)": "আগে বাঁ দিক থেকে কিউ বাছুন (মূল কিউ নয়)",
+    "Delete this queue? Its downloads stay in the list.": "কিউটা মুছবেন? ডাউনলোডগুলো তালিকায় থাকবে।",
+    "Show a progress window when a download starts": "ডাউনলোড শুরু হলে অগ্রগতির জানালা দেখাও",
     "Limit speed only while I use the PC": "শুধু আমি পিসিতে থাকলে গতি সীমিত করুন", "Apply": "প্রয়োগ করুন",
 }}
 current = ["en"]

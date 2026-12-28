@@ -1,7 +1,7 @@
 """The main window."""
 import datetime, json, os, sys, threading, tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
-import engine, manager, paths, schedule, tray, vault
+import engine, manager, paths, progress, schedule, tray, vault
 import lang as languages
 from lang import tr
 
@@ -29,13 +29,21 @@ def run(core):
     data = os.path.dirname(core.HISTORY)
     settings_file = os.path.join(data, "settings.json")
     settings = {"dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
-                "connections": 8, "limit_active_only": False, "language": "en", "seed": 0, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
+                "connections": 8, "limit_active_only": False, "language": "en", "seed": 0, "quality": "1080",
+                "show_progress": True, "queues": []}
     try:
         with open(settings_file, encoding="utf-8") as f:
             settings.update(json.load(f))
     except (OSError, ValueError, TypeError):
         pass
-    settings["schedule"] = {**schedule.DEFAULT, **settings["schedule"]}
+    old = settings.pop("schedule", {})  # versions before 2.1 had one queue
+    if not settings["queues"]:
+        settings["queues"] = [{"name": manager.MAIN, "parallel": settings["parallel"], "schedule": old}]
+    for q in settings["queues"]:
+        q["schedule"] = {**schedule.DEFAULT, **q.get("schedule", {})}
+
+    def queue_named(name):
+        return next((q for q in settings["queues"] if q["name"] == name), settings["queues"][0])
 
     languages.current[0] = settings["language"]
     if paths.PORTABLE and not os.path.isdir(os.path.dirname(settings["folder"])):
@@ -48,7 +56,7 @@ def run(core):
 
     def apply_settings():
         core.folder, core.speed[0] = settings["folder"], int(settings["limit"]) * 1024
-        downloads.parallel = int(settings["parallel"])
+        downloads.queues = {q["name"]: int(q["parallel"]) for q in settings["queues"]}
         engine.PARTS = int(settings["connections"])
         core.seeding[0] = int(settings["seed"])
 
@@ -110,24 +118,33 @@ def run(core):
         lang.grid(row=1, column=3, sticky="w", padx=8)
         playlist = tk.BooleanVar()
         ttk.Checkbutton(win, text=tr("Whole playlist"), variable=playlist).grid(row=2, column=1, sticky="w", padx=8)
+        names = [q["name"] for q in settings["queues"]]
+        ttk.Label(win, text=tr("Queue")).grid(row=2, column=2, sticky="e")
+        into = ttk.Combobox(win, values=[tr(n) for n in names], state="readonly", width=14)
+        into.set(tr(current_queue()))
+        into.grid(row=2, column=3, sticky="w", padx=8)
 
         def accept(later):
             url = str(link.get()).strip()
-            if core.torrent.is_torrent(url):
-                downloads.add(url, "torrent", later)
+            queue = next((n for n in names if tr(n) == str(into.get())), manager.MAIN)
+
+            def added(item):
                 win.destroy()
+                if not later:
+                    popup_progress(item)
                 refresh()
+
+            if core.torrent.is_torrent(url):
+                added(downloads.add(url, "torrent", later, queue=queue))
                 return
             if not url.startswith(("http://", "https://")):
                 messagebox.showwarning("SI Downloader", "The address must start with http:// or https://", parent=win)
                 return
             if core.FILE_LINK.search(url):
-                downloads.add(url, "file", later)
+                added(downloads.add(url, "file", later, queue=queue))
             else:
-                downloads.add(url, "video", later, quality=str(quality.get()),
-                              playlist=bool(playlist.get()), lang=str(lang.get()))
-            win.destroy()
-            refresh()
+                added(downloads.add(url, "video", later, quality=str(quality.get()),
+                                    playlist=bool(playlist.get()), lang=str(lang.get()), queue=queue))
 
         buttons = ttk.Frame(win, padding=8)
         buttons.grid(row=3, column=0, columnspan=4, sticky="e")
@@ -189,24 +206,78 @@ def run(core):
                 downloads.remove(item["id"])
         refresh()
 
+    def current_queue():
+        """The queue picked in the side list, or the main one."""
+        return view[0][2:] if view[0].startswith("q:") else manager.MAIN
+
     def start_queue():
-        for item in downloads.items:
-            if item["queued"] and item["status"] in ("Stopped", "Failed"):
-                item["status"] = "Queued"
-        downloads.queue_on, downloads.ran, downloads.completed = True, False, False
+        downloads.start_queue(current_queue())
 
     def stop_queue():
-        downloads.queue_on = downloads.ran = downloads.completed = False
-        for item in list(downloads.items):
-            if item["queued"] and item["run"]:
-                downloads.stop(item["id"])
-                downloads.enqueue(item["id"])
+        downloads.stop_queue(current_queue())
         refresh()
 
-    def queue_selected(on):
+    def queue_selected(on, name=None):
         for key in selected():
-            downloads.enqueue(key, on)
+            downloads.enqueue(key, on, name)
         refresh()
+
+    def new_queue():
+        name = (simpledialog.askstring(tr("New queue"), tr("Name of the queue:"), parent=root) or "").strip()[:30]
+        if not name or name in [q["name"] for q in settings["queues"]]:
+            return
+        settings["queues"].append({"name": name, "parallel": 1, "schedule": {**schedule.DEFAULT, "fired": {}}})
+        apply_settings()
+        save_settings()
+        show_queues()
+
+    def delete_queue():
+        name = current_queue()
+        if name == manager.MAIN:
+            messagebox.showinfo("SI Downloader", tr("Select a queue on the left first (not the main one)"))
+            return
+        if not messagebox.askyesno("SI Downloader", tr("Delete this queue? Its downloads stay in the list.") + "\n" + name):
+            return
+        downloads.delete_queue(name)
+        settings["queues"].remove(queue_named(name))
+        view[0] = "All downloads"
+        save_settings()
+        show_queues()
+        side.selection_set(view[0])
+        refresh()
+
+    windows = {}
+
+    def closed(key):
+        windows.pop(key, None)
+        core.watching.discard(key)
+
+    def open_progress(key):
+        item = downloads.get(key)
+        if not item:
+            return
+        if key in windows:
+            windows[key].top.lift()
+            return
+        core.watching.add(key)
+        windows[key] = progress.Window(root, item, lambda k: (downloads.stop(k), refresh()),
+                                       lambda k: (downloads.start(k), refresh()), closed)
+        update_window(key)
+
+    def popup_progress(item):
+        if settings["show_progress"]:
+            open_progress(item["id"])
+
+    def update_window(key):
+        item, window = downloads.get(key), windows[key]
+        if not item or (item["status"] == "Done" and window.seen_running):
+            window.close()
+        else:
+            window.show(item, status_text(item), downloads.details.get(key))
+
+    def show_progress():
+        for key in selected():
+            open_progress(key)
 
     def move(step):
         for key in (selected() if step < 0 else reversed(selected())):
@@ -286,23 +357,39 @@ def run(core):
             settings.update({k: int(v) for k, v in numbers.items()})
             settings.update(folder=str(entries["folder"].get()).strip() or settings["folder"],
                             quality=str(quality.get()), dark=bool(dark.get()),
-                            limit_active_only=bool(active_only.get()))
+                            limit_active_only=bool(active_only.get()), show_progress=bool(watch.get()))
+            settings["queues"][0]["parallel"] = settings["parallel"]
             schedule.autostart(f'"{sys.executable}" --hidden', bool(boot.get()))
             apply_settings()
             save_settings()
             paint()
             win.destroy()
 
-        ttk.Button(win, text=tr("OK"), command=ok).grid(row=10, column=1, sticky="e", padx=8, pady=8)
+        watch = tk.BooleanVar(value=settings["show_progress"])
+        ttk.Checkbutton(win, text=tr("Show a progress window when a download starts"), variable=watch).grid(
+            row=10, column=1, sticky="w")
+        ttk.Button(win, text=tr("OK"), command=ok).grid(row=11, column=1, sticky="e", padx=8, pady=8)
 
-    def scheduler():
-        s = settings["schedule"]
+    def scheduler(name=None):
+        queue = queue_named(name or current_queue())
+        s = queue["schedule"]
+        names = [q["name"] for q in settings["queues"]]
         win = tk.Toplevel(root)
-        win.title("Scheduler (main queue)")
+        win.title(f"{tr('Scheduler')} - {tr(queue['name'])}")
         win.transient(root)
+        pick = ttk.Combobox(win, values=[tr(n) for n in names], state="readonly", width=16)
+        pick.set(tr(queue["name"]))
+        pick.grid(row=0, column=1, padx=8, sticky="w")
+
+        def switch(_=None):
+            chosen = next((n for n in names if tr(n) == str(pick.get())), manager.MAIN)
+            win.destroy()
+            scheduler(chosen)
+
+        pick.bind("<<ComboboxSelected>>", switch)
         on = tk.BooleanVar(value=s["on"])
         repeat = tk.StringVar(value=s["repeat"])
-        ttk.Checkbutton(win, text="Use the schedule", variable=on).grid(row=0, column=0, columnspan=2, padx=8, pady=6, sticky="w")
+        ttk.Checkbutton(win, text="Use the schedule", variable=on).grid(row=0, column=0, padx=8, pady=6, sticky="w")
         entries = {}
         for row, (key, label) in enumerate([("start", "Start download at (HH:MM)"),
                                             ("stop", "Stop download at (empty = never)"),
@@ -324,23 +411,33 @@ def run(core):
         after.set(s["after"])
         after.grid(row=5, column=1, padx=8, sticky="w")
 
+        ttk.Label(win, text=tr("Queue: files at once (1-8)")).grid(row=6, column=0, padx=8, sticky="w")
+        at_once = ttk.Entry(win, width=5)
+        at_once.insert(0, str(queue["parallel"]))
+        at_once.grid(row=6, column=1, padx=8, sticky="w")
+
         def apply():
+            number = str(at_once.get()).strip()
             new = {**schedule.DEFAULT, "on": bool(on.get()), "repeat": str(repeat.get()), "after": str(after.get()),
                    "days": [n for n, v in enumerate(days) if v.get()], "fired": {},
                    **{k: str(e.get()).strip() for k, e in entries.items()}}
             try:
                 schedule.check(new)
+                if not (number.isdigit() and 1 <= int(number) <= 8):
+                    raise ValueError("files at once")
             except ValueError:
                 messagebox.showwarning("Scheduler", "Check the times, the date and the days", parent=win)
                 return
-            settings["schedule"] = new
+            queue["schedule"], queue["parallel"] = new, int(number)
+            if queue["name"] == manager.MAIN:
+                settings["parallel"] = int(number)
+            apply_settings()
             save_settings()
             win.destroy()
 
-        ttk.Button(win, text=tr("Apply"), command=apply).grid(row=6, column=1, sticky="e", padx=8, pady=8)
+        ttk.Button(win, text=tr("Apply"), command=apply).grid(row=7, column=1, sticky="e", padx=8, pady=8)
 
-    def when_done():
-        action = settings["schedule"]["after"]
+    def when_done(action):
         if action == "nothing":
             return
         win = tk.Toplevel(root)
@@ -458,9 +555,10 @@ def run(core):
     bar = tk.Menu(root)
     for title, entries in [
         ("Tasks", [("Add URL", add_dialog), ("Open folder", show_folder), ("Quit", root.destroy)]),
-        ("File", [("Open", play), ("Resume", resume), ("Stop", stop), ("Remove", remove),
+        ("File", [("Open", play), ("Progress", show_progress), ("Resume", resume), ("Stop", stop), ("Remove", remove),
                   ("Move to vault", lock_files)]),
         ("Downloads", [("Stop all", stop_all), ("Start queue", start_queue), ("Stop queue", stop_queue),
+                       ("New queue", new_queue), ("Delete queue", delete_queue),
                        ("Remove finished", remove_finished), ("Vault", open_vault), ("Scheduler", scheduler), ("Options", options)]),
         ("Help", [("Add to browser", add_extension), ("About", about)]),
     ]:
@@ -487,6 +585,15 @@ def run(core):
     side.pack(side="left", fill="y")
     for name in manager.FILTERS:
         side.insert("", "end", iid=name, text=tr(name))
+
+    def show_queues():
+        for row in side.get_children():
+            if str(row).startswith("q:"):
+                side.delete(row)
+        for q in settings["queues"]:
+            side.insert("", "end", iid="q:" + q["name"], text="⏵ " + tr(q["name"]))
+
+    show_queues()
     side.selection_set("All downloads")
     table = ttk.Treeview(body, columns=[c[0] for c in COLUMNS], show="headings", selectmode="extended")
     for key, title, width in COLUMNS:
@@ -505,15 +612,18 @@ def run(core):
         for row in table.get_children():
             if row not in ids:
                 table.delete(row)
+        order = [q["name"] for q in settings["queues"]]
         for n, item in enumerate(shown):
-            values = (item["name"] or item["url"], "●" if item["queued"] else "", size_text(item["size"]),
+            mark = "" if not item["queued"] else "●" if len(order) == 1 or manager.queue_of(item) not in order \
+                else str(order.index(manager.queue_of(item)) + 1)
+            values = (item["name"] or item["url"], mark, size_text(item["size"]),
                       status_text(item), item["eta"], item["rate"], item["added"])
             if table.exists(item["id"]):
                 table.item(item["id"], values=values)
             else:
                 table.insert("", "end", iid=item["id"], values=values)
             table.move(item["id"], "", n)
-        status.configure(text=f"{len(shown)} downloads" + ("   Queue running" if downloads.queue_on else ""))
+        status.configure(text=f"{len(shown)} downloads" + ("   Queue running: " + ", ".join(tr(n) for n in downloads.on) if downloads.on else ""))
 
     def choose_view(_=None):
         picked = side.selection()
@@ -521,12 +631,29 @@ def run(core):
             view[0] = picked[0]
             refresh()
 
+    def double(_=None):
+        for key in selected():
+            item = downloads.get(key)
+            if item["status"] == "Done" and path_of(key):
+                play()
+            else:
+                open_progress(key)
+
     side.bind("<<TreeviewSelect>>", choose_view)
-    table.bind("<Double-1>", play)
+    table.bind("<Double-1>", double)
 
     context = tk.Menu(root, tearoff=0)
+    into_queue = tk.Menu(context, tearoff=0)
+
+    def fill_queues():
+        into_queue.delete(0, "end")
+        for q in settings["queues"]:
+            into_queue.add_command(label=tr(q["name"]), command=lambda n=q["name"]: queue_selected(True, n))
+
+    into_queue.configure(postcommand=fill_queues)
+    context.add_command(label=tr("Progress"), command=show_progress)
+    context.add_cascade(label=tr("Add to queue"), menu=into_queue)
     for text, command in [("Open", play), ("Open folder", show_folder), ("Resume", resume), ("Stop", stop),
-                          ("Add to queue", lambda: queue_selected(True)),
                           ("Remove from queue", lambda: queue_selected(False)),
                           ("Move up", lambda: move(-1)), ("Move down", lambda: move(1)),
                           ("Copy address", copy_address), ("Move to vault", lock_files), ("Delete", remove)]:
@@ -561,6 +688,8 @@ def run(core):
                 return {"ok": False}
             kind = "torrent" if core.torrent.is_torrent(url) else "file" if core.FILE_LINK.search(url) else "video"
             item = downloads.add(url, kind, bool(request.get("later")), quality=quality)
+            if request.get("popup"):
+                popup_progress(item)
             return {"ok": True, "id": item["id"]}
         if not downloads.get(key) or action not in ("pause", "resume", "remove"):
             return {"ok": False}
@@ -574,7 +703,8 @@ def run(core):
             job = core.jobs.get()
             if job[0] == "add":
                 url, quality, playlist, lang, cookies = (*job[1:], None, None)[:5]
-                downloads.add(url, "video", cookies=cookies, quality=quality, playlist=playlist, lang=lang or "")
+                popup_progress(downloads.add(url, "video", cookies=cookies, quality=quality,
+                                             playlist=playlist, lang=lang or ""))
             elif job[0] == "api":
                 try:
                     job[2].append(api(job[1]))
@@ -589,31 +719,37 @@ def run(core):
                     quit_app()
                     return
             elif job[0] == "addtorrent":
-                downloads.add(job[1], "torrent")
+                popup_progress(downloads.add(job[1], "torrent"))
             elif job[0] == "choose":
                 choose_files(*job[1:])
             elif job[0] == "addfile":
-                downloads.add(job[1], "file", referer=job[2])
+                popup_progress(downloads.add(job[1], "file", referer=job[2]))
             elif job[0] == "file":
                 downloads.finished_file(*job[1:])
+            elif job[0] == "detail":
+                downloads.detail(*job[1:])
             elif job[0] == "meta":
                 downloads.meta(*job[1:])
             else:
                 downloads.update(*job[1:])
-        action = schedule.due(settings["schedule"], datetime.datetime.now())
-        if action:
-            start_queue() if action == "start" else stop_queue()
-            save_settings()
+        for q in settings["queues"]:
+            action = schedule.due(q["schedule"], datetime.datetime.now())
+            if action:
+                (downloads.start_queue if action == "start" else downloads.stop_queue)(q["name"])
+                save_settings()
         away = settings["limit_active_only"] and tray.idle_seconds() > 60
         core.speed[0] = 0 if away else int(settings["limit"]) * 1024
         downloads.tick()
         refresh()
+        for key in list(windows):
+            update_window(key)
         if downloads.busy() != awake[0]:
             awake[0] = downloads.busy()
             schedule.keep_awake(awake[0])
-        if downloads.completed and not downloads.busy():
-            downloads.completed = False
-            when_done()
+        if downloads.finished and not (downloads.busy() or downloads.on):
+            actions = [queue_named(n)["schedule"]["after"] for n in downloads.finished]
+            downloads.finished.clear()
+            when_done(next((a for a in reversed(actions) if a != "nothing"), "nothing"))
         root.after(400, poll)
 
     def quit_app():

@@ -40,7 +40,8 @@ def probe(url, referer=""):
         return safe_name(name), size, ranged and size > 0
 
 
-def download(url, folder, progress, stopped, limit=lambda: 0, referer=""):
+def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
+             detail=lambda rows: None):
     """Saves url into folder and returns the path. limit() is bytes per second, 0 = none."""
     name, size, ranged = probe(url, referer)
     os.makedirs(folder, exist_ok=True)
@@ -64,6 +65,19 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer=""):
     got = [size - sum(b - a for a, b in todo) if ranged else 0]
     waiting = [p for p in todo if not size or p[0] < p[1]]
     began, fresh = time.time(), [0]
+    count = PARTS if ranged else 1
+    lines = [{"got": 0, "piece": None, "mark": 0, "when": began} for _ in range(count)]
+
+    def report():
+        now, rows = time.time(), []
+        with lock:
+            for n, line in enumerate(lines, 1):
+                speed = (line["got"] - line["mark"]) / max(now - line["when"], 0.1)
+                line["mark"], line["when"] = line["got"], now
+                piece = line["piece"]
+                left = max(piece[1] - piece[0], 0) if piece and size else 0
+                rows.append((n, line["got"], speed, left / speed if left and speed else None))
+        detail(rows)
 
     def take():
         with lock:
@@ -78,7 +92,7 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer=""):
             busy.append(piece)
             return piece
 
-    def fetch(piece):
+    def fetch(piece, line):
         with _open(url, piece[0] if ranged else None, piece[1] if ranged else None, referer) as r, \
                 open(part, "r+b", buffering=0) as f:
             if ranged and r.status != 206:
@@ -95,20 +109,22 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer=""):
                     piece[0] += len(data)
                     got[0] += len(data)
                     fresh[0] += len(data)
+                    line["got"] += len(data)
                 if ranged and piece[0] >= piece[1]:
                     return
                 if limit():
                     time.sleep(max(0, min(fresh[0] / limit() - (time.time() - began), 2)))
 
-    def work():
+    def work(line):
         while not errors and not stopped():
             piece = take()
             if piece is None:
                 return
+            line["piece"] = piece
             for attempt in range(4):
                 before = piece[0]
                 try:
-                    fetch(piece)
+                    fetch(piece, line)
                     if (ranged or size) and piece[0] < piece[1] and not (errors or stopped()):
                         raise OSError("Connection closed early")
                     break
@@ -119,6 +135,7 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer=""):
                     time.sleep(1 + attempt)
                     piece[0] = max(piece[0], before)
             with lock:
+                line["piece"] = None
                 if not size or piece[0] >= piece[1]:
                     busy.remove(piece)
 
@@ -128,11 +145,12 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer=""):
         with open(state, "w", encoding="utf-8") as f:
             json.dump({"url": url, "size": size, "todo": left}, f)
 
-    threads = [threading.Thread(target=work, daemon=True) for _ in range(PARTS if ranged else 1)]
+    threads = [threading.Thread(target=work, args=(line,), daemon=True) for line in lines]
     for t in threads:
         t.start()
     while any(t.is_alive() for t in threads):
         progress(got[0], size, fresh[0] / max(time.time() - began, 0.1))
+        report()
         if ranged:
             save()
         for t in threads:
