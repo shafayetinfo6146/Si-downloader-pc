@@ -2,3 +2,7 @@ Copyright (c) 2026 shafayetinfo6146. All rights reserved.
 
 This covers SI Downloader's own code. Bundled tools (yt-dlp, FFmpeg, Deno, libtorrent and
 Python libraries) belong to their authors and keep their own licenses.
+
+The window is drawn with Qt and PySide6 (https://www.qt.io), used under the GNU Lesser General
+Public License version 3 (https://www.gnu.org/licenses/lgpl-3.0.html). Their libraries are separate
+files in the program's "_internal" folder and may be replaced with other builds of the same version.

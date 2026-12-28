@@ -53,6 +53,16 @@ try:
     subprocess.run([os.path.join(root, "SIDownloader.exe"), "/d", "http://127.0.0.1:9/never.zip",
                     "/p", dest, "/f", "named.zip", "/a", "/n"], timeout=60)
     check("IDM-এর মতো কমান্ড (/d /p /f /a /n) কাজ করে", wait(lambda: b"never.zip" in listed(), 30))
+    # what Narrator and NVDA see, asked through the same Windows interface they use
+    from pywinauto import Desktop
+    def spoken():
+        window = Desktop(backend="uia").window(title="SI Downloader", control_type="Window")
+        return [e.element_info.name for e in window.descendants()]
+    def readable():
+        names = spoken()  # the first question switches accessibility on, so ask until it answers
+        return "Add URL" in names and "All downloads" in names \
+            and any("never.zip" in n or "magnet:" in n for n in names)
+    check("স্ক্রিন রিডার বোতামের নাম আর ডাউনলোডের তালিকা পড়তে পারে", wait(readable, 30))
     check("কমান্ড লাইন অ্যাপের সাথে কথা বলে",
           subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=60).returncode == 0)
     subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",
@@ -84,15 +94,15 @@ try:
           subprocess.run([os.path.join(root, "SIDownloader.exe"), "--check-torrent"], timeout=60).returncode == 0)
     check("টরেন্ট ডাউনলোড কাজ করে (ফাইল, পিয়ার, ট্র্যাকার, টুকরোর তথ্যসহ)",
           subprocess.run([sys.executable, "test_torrent.py"], timeout=300).returncode == 0)
-    check("অগ্রগতির জানালা আর একাধিক কিউ কাজ করে",
-          subprocess.run([sys.executable, "test_windows.py"], timeout=300).returncode == 0)
+    check("নতুন জানালাগুলো, একাধিক কিউ আর ডান-থেকে-বাম কাজ করে",
+          subprocess.run([sys.executable, "test_ui.py"], timeout=300).returncode == 0)
     check("FTP ডাউনলোড আর কমান্ডের সুইচ কাজ করে",
           subprocess.run([sys.executable, "test_tools.py"], timeout=300).returncode == 0)
     check("২৮টা ভাষার সব লেখা আছে", subprocess.run([sys.executable, "test_lang.py"], timeout=60).returncode == 0)
     time.sleep(3)
     from PIL import ImageGrab
     ImageGrab.grab().save("out/app.png")
-    # the one-file exe runs as two processes, so end both
+    # end every copy
     subprocess.run(["taskkill", "/F", "/IM", "SIDownloader.exe"], check=True, timeout=60)
     check("পরীক্ষার জন্য অ্যাপ পুরো বন্ধ হয়েছে", wait(lambda: not port_open(), 30))
     import json

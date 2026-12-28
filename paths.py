@@ -30,4 +30,8 @@ def token():
             f.write(value)
         return value
 
-VERSION = "2.4"
+VERSION = "3.0"
+try:
+    from build_info import BUILD  # written by the build
+except ImportError:
+    BUILD = 0

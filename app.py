@@ -1,7 +1,7 @@
 import datetime, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import yt_dlp
-import engine, paths, torrent, tray, vault
+import engine, paths, torrent, vault
 vault.DIR = paths.VAULT
 
 HERE = paths.HERE
@@ -276,7 +276,8 @@ def file_worker(key, url, referer, target, at=None, filename=""):
             else:
                 path = engine.download(url, target, progress, lambda: key in cancelled,
                                        lambda: cap(key), referer,
-                                       lambda rows: tell(key, {"connections": rows}), filename)
+                                       lambda rows: tell(key, {"connections": rows}), filename,
+                                       lambda name: jobs.put(("name", key, name)))
                 remember(k, path)
                 jobs.put(("file", key, path))
                 jobs.put(("update", key, os.path.basename(path), "Done"))
@@ -426,7 +427,8 @@ def main():
         torrent.session()
         return
     if "--check-tray" in sys.argv:
-        sys.exit(0 if tray.start(lambda name: None, {"show": "a", "stop_all": "b", "quit": "c"}) else 1)
+        import ui
+        sys.exit(0 if ui.tray_available() else 1)
     asked = switches(sys.argv[1:])
     link = None if asked else opened_link(sys.argv[1:])
     try:

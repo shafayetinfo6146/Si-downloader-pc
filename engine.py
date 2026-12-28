@@ -99,11 +99,12 @@ def probe(url, referer=""):
 
 
 def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
-             detail=lambda rows: None, filename=""):
+             detail=lambda rows: None, filename="", named=lambda name: None):
     """Saves url into folder and returns the path. limit() is bytes per second, 0 = none."""
     name, size, ranged = probe(url, referer)
     if filename:
         name = safe_name(filename)
+    named(name)
     parts = min(PARTS, 4) if is_ftp(url) else PARTS  # FTP servers allow few connections
     os.makedirs(folder, exist_ok=True)
     part, state = os.path.join(folder, name + ".sipart"), os.path.join(folder, name + ".sistate")

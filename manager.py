@@ -179,6 +179,11 @@ class Manager:
             if not running and self.on.pop(name):
                 self.finished.append(name)
 
+    def named(self, run, name):
+        item = self.runs.get(run)
+        if item and not item["path"]:
+            item["name"] = name
+
     def detail(self, run, data):
         item = self.runs.get(run)
         if item:

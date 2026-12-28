@@ -1,12 +1,13 @@
 [Setup]
 AppName=SI Downloader
-AppVersion=2.3
+AppVersion=3.0
 DefaultDirName={localappdata}\Programs\SI Downloader
 PrivilegesRequired=lowest
 OutputDir=out
 OutputBaseFilename=SI-Downloader-Setup
 [Files]
-Source: "dist\*.exe"; DestDir: "{app}"
+Source: "dist\SIDownloader\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
+Source: "dist\si-cli.exe"; DestDir: "{app}"
 Source: "bin\*.exe"; DestDir: "{app}"
 Source: "extension\*"; DestDir: "{%USERPROFILE}\SI Downloader Extension"; Flags: recursesubdirs createallsubdirs
 Source: "help.html"; DestDir: "{app}"

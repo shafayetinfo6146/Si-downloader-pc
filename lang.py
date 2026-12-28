@@ -18,6 +18,16 @@ def _split(text):
 TABLES = {code: dict(zip(_split(translations.KEYS), _split(text))) for code, text in translations.TABLES.items()}
 
 
+# texts added after the other languages were written; they fall back to English
+TABLES["bn"].update({
+    "Properties": "বিবরণ", "Search": "খুঁজুন", "Download finished": "ডাউনলোড শেষ",
+    "Tell me when a download finishes": "ডাউনলোড শেষ হলে জানাও",
+    "Also delete the files from the PC": "পিসি থেকে ফাইলও মুছে ফেলো", "Check for updates": "আপডেট দেখুন",
+    "This is the newest version.": "এটাই সবচেয়ে নতুন সংস্করণ।",
+    "A newer version is ready. Open its page?": "নতুন সংস্করণ এসেছে। পাতাটা খুলব?",
+})
+
+
 def tr_in(code, text):
     return TABLES.get(code, {}).get(text, text)
 

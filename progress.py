@@ -1,8 +1,11 @@
 """The window that shows one download while it runs."""
-import re, tkinter as tk
-from tkinter import ttk
+import re
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QIntValidator, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton,
+                               QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+import icons
 from lang import tr
-import rtl
 
 
 def hidden(url):
@@ -30,125 +33,184 @@ def rate_text(n):
     return size_text(n) + "/s" if n >= 1 else ""
 
 
+def rate_value(text):
+    """"1.5 MB/s" back into a number, for the graph."""
+    found = re.match(r"([\d.]+)", text or "")
+    return float(found.group(1)) if found else 0.0
+
+
 def percent(part, whole):
     return f"{part * 100 / whole:.0f}%" if whole else ""
 
 
-# tab name -> columns (title, width), and how one raw row turns into text
+# tab name -> title, columns (title, width), and how one raw row turns into text
 TABS = {
-    "connections": ("Connections", [("#", 40), ("Downloaded", 140), ("Speed", 140), ("Time left", 100)],
-                    lambda r: (r[0], size_text(r[1]), rate_text(r[2]), time_text(r[3]))),
-    "streams": ("Parts", [("File name", 240), ("Downloaded", 90), ("Size", 90), ("Speed", 90),
-                          ("Time left", 70), ("Pieces", 70)],
+    "connections": ("Connections", [("#", 50), ("Downloaded", 140), ("Speed", 140), ("Time left", 100)],
+                    lambda r: (str(r[0]), size_text(r[1]), rate_text(r[2]), time_text(r[3]))),
+    "streams": ("Parts", [("File name", 220), ("Downloaded", 90), ("Size", 90), ("Speed", 90),
+                          ("Time left", 70), ("Pieces", 60)],
                 lambda r: (r[0], size_text(r[1]), size_text(r[2]), rate_text(r[3]), time_text(r[4]), r[5])),
-    "files": ("Files", [("File name", 380), ("Size", 100), ("Done", 70)],
+    "files": ("Files", [("File name", 360), ("Size", 100), ("Done", 60)],
               lambda r: (r[0], size_text(r[1]), percent(r[2], r[1]))),
-    "peers": ("Peers", [("Address", 180), ("Program", 160), ("Has", 60), ("Down", 90), ("Up", 90)],
+    "peers": ("Peers", [("Address", 170), ("Program", 150), ("Has", 60), ("Down", 90), ("Up", 90)],
               lambda r: (r[0], r[1], percent(r[2], 1), rate_text(r[3]), rate_text(r[4]))),
-    "trackers": ("Trackers", [("Address", 380), ("Status", 180)], lambda r: (r[0], r[1])),
+    "trackers": ("Trackers", [("Address", 360), ("Status", 160)], lambda r: (r[0], r[1])),
 }
 KINDS = {"file": ["connections"], "video": ["streams"], "torrent": ["files", "peers", "trackers"]}
 
 
-class Window:
-    def __init__(self, root, item, pause, resume, closed, set_limit=lambda key, kbs: None):
-        self.key, self.closed, self.seen_running, self.pieces = item["id"], closed, False, None
-        self.top = tk.Toplevel(root)
-        self.top.title(tr("Progress") + " - SI Downloader")
-        # come up in front, also over the browser, without staying there
-        self.top.attributes("-topmost", True)
-        self.top.after(600, lambda: self.top.winfo_exists() and self.top.attributes("-topmost", False))
-        self.top.geometry("600x460")
-        self.top.protocol("WM_DELETE_WINDOW", self.close)
-        self.top.bind("<Escape>", lambda e: self.close())
-        head = ttk.Frame(self.top, padding=8)
-        head.pack(fill="x")
-        self.name = ttk.Label(head, wraplength=570)
-        self.name.pack(anchor="w")
-        self.address = ttk.Label(head, wraplength=570)
-        self.address.pack(anchor="w")
-        self.summary = ttk.Label(head)
-        self.summary.pack(anchor="w", pady=4)
-        self.bar = ttk.Progressbar(head, maximum=100)
-        self.bar.pack(fill="x")
-        own = ttk.Frame(head)
-        own.pack(anchor="w", pady=(6, 0))
-        ttk.Label(own, text=tr("Speed limit KB/s (0 = none)")).pack(side="left")
-        number = ttk.Entry(own, width=8)
-        number.insert(0, str(item.get("limit", 0)))
-        number.pack(side="left", padx=6)
+class Graph(QWidget):
+    """Speed over the last minute or so."""
 
-        def apply_limit(_=None):
-            text = str(number.get()).strip()
-            if text.isdigit():
-                set_limit(self.key, int(text))
+    def __init__(self):
+        super().__init__()
+        self.values = []
+        self.setFixedHeight(70)
+        self.setAccessibleName(tr("Speed"))
 
-        number.bind("<Return>", apply_limit)
-        ttk.Button(own, text=tr("Set"), command=apply_limit).pack(side="left")
-        buttons = ttk.Frame(self.top, padding=8)
-        buttons.pack(side="bottom", fill="x")
-        ttk.Button(buttons, text=tr("Close"), command=self.close).pack(side="right", padx=4)
-        ttk.Button(buttons, text=tr("Stop"), command=lambda: pause(self.key)).pack(side="right", padx=4)
-        ttk.Button(buttons, text=tr("Resume"), command=lambda: resume(self.key)).pack(side="right", padx=4)
-        book = ttk.Notebook(self.top)
-        book.pack(fill="both", expand=True, padx=8)
+    def add(self, value):
+        self.values = (self.values + [value])[-150:]
+        self.setAccessibleDescription(f"{value:.1f} MB/s")
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(), self.palette().base())
+        top = max(self.values, default=0) or 1
+        w, h = self.width(), self.height()
+        points = [QPointF(i * w / 149, h - 4 - v / top * (h - 18)) for i, v in enumerate(self.values)]
+        if len(points) > 1:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(124, 58, 237, 60))
+            p.drawPolygon(QPolygonF([QPointF(0, h), *points, QPointF(points[-1].x(), h)]))
+            p.setPen(QPen(QColor(icons.VIOLET), 2))
+            p.drawPolyline(QPolygonF(points))
+        p.setPen(self.palette().text().color())
+        p.drawText(self.rect().adjusted(6, 2, -6, 0), Qt.AlignTop | Qt.AlignLeft, f"{top:.1f} MB/s")
+
+
+class Pieces(QWidget):
+    """One square per piece; many pieces share a square, darker when more are here."""
+
+    def __init__(self):
+        super().__init__()
+        self.pieces = []
+
+    def set(self, pieces):
+        if pieces != self.pieces:
+            self.pieces = pieces
+            have = sum(pieces)
+            self.setAccessibleName(tr("Pieces"))
+            self.setAccessibleDescription(f"{have} / {len(pieces)}")
+            self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        cells, across = min(len(self.pieces), 600), max((self.width() - 8) // 14, 1)
+        for n in range(cells):
+            group = self.pieces[n * len(self.pieces) // cells:(n + 1) * len(self.pieces) // cells]
+            share = sum(group) / len(group)
+            p.setBrush(QColor("#6d28d9" if share == 1 else "#b794f4" if share else "#e5e7eb"))
+            p.setPen(QColor("#9ca3af"))
+            p.drawRect(QRectF(4 + n % across * 14, 4 + n // across * 14, 11, 11))
+
+
+class Window(QDialog):
+    def __init__(self, item, pause, resume, closed, set_limit=lambda key, kbs: None):
+        super().__init__(None, Qt.Window)
+        self.key, self.closed, self.seen_running = item["id"], closed, False
+        self.setWindowTitle(tr("Progress") + " - SI Downloader")
+        self.setWindowIcon(icons.icon("add"))
+        self.resize(640, 520)
+        layout = QVBoxLayout(self)
+        self.name, self.address, self.summary = QLabel(), QLabel(), QLabel()
+        for label in (self.name, self.address, self.summary):
+            label.setTextFormat(Qt.PlainText)  # names come from websites
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+            layout.addWidget(label)
+        self.bar = QProgressBar()
+        self.bar.setAccessibleName(tr("Progress"))
+        layout.addWidget(self.bar)
+        self.graph = Graph()
+        layout.addWidget(self.graph)
+        own = QHBoxLayout()
+        label = QLabel(tr("Speed limit KB/s (0 = none)"))
+        self.limit = QLineEdit(str(item.get("limit", 0)))
+        self.limit.setValidator(QIntValidator(0, 10_000_000, self))
+        self.limit.setMaximumWidth(100)
+        label.setBuddy(self.limit)
+
+        def apply_limit():
+            if self.limit.text().isdigit():
+                set_limit(self.key, int(self.limit.text()))
+
+        self.limit.returnPressed.connect(apply_limit)
+        self.set_button = QPushButton(tr("Set"))
+        self.set_button.clicked.connect(apply_limit)
+        for part in (label, self.limit, self.set_button):
+            own.addWidget(part)
+        own.addStretch()
+        layout.addLayout(own)
+        book = QTabWidget()
+        layout.addWidget(book, 1)
         self.tables = {}
         for name in KINDS.get(item["kind"], []):
             title, columns, _ = TABS[name]
-            frame = ttk.Frame(book)
-            table = ttk.Treeview(frame, columns=[str(n) for n in range(len(columns))], show="headings", height=8)
-            for n, (heading, width) in enumerate(columns):
-                table.heading(str(n), text=tr(heading))
-                table.column(str(n), width=width, stretch=n == 0)
-            scroll = ttk.Scrollbar(frame, command=table.yview)
-            table.configure(yscrollcommand=scroll.set)
-            scroll.pack(side="right", fill="y")
-            table.pack(side="left", fill="both", expand=True)
-            book.add(frame, text=tr(title))
+            table = QTreeWidget()
+            table.setRootIsDecorated(False)
+            table.setHeaderLabels([tr(heading) for heading, _ in columns])
+            table.setAccessibleName(tr(title))
+            for n, (_, width) in enumerate(columns):
+                table.setColumnWidth(n, width)
+            table.header().setSectionResizeMode(0, QHeaderView.Interactive)
+            book.addTab(table, tr(title))
             self.tables[name] = table
         self.map = None
         if item["kind"] == "torrent":
-            self.map = tk.Canvas(book, height=200, background="#dddddd", highlightthickness=0)
-            book.add(self.map, text=tr("Pieces"))
-        rtl.mirror(self.top)
+            self.map = Pieces()
+            book.addTab(self.map, tr("Pieces"))
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        for text, action in [("Resume", lambda: resume(self.key)), ("Stop", lambda: pause(self.key)),
+                             ("Close", self.close)]:
+            button = QPushButton(tr(text))
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _=False, action=action: action())
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+        self.set_button.setAutoDefault(False)
 
-    def close(self):
-        self.top.destroy()
+    def done(self, result):  # Esc and the close button both end up here
+        super().done(result)
         self.closed(self.key)
 
-    def show(self, item, status, detail):
+    def show_item(self, item, status, detail):
         running = item["run"] is not None
         self.seen_running = self.seen_running or running
-        done = re.match(r"\s*(\d+)%", item["progress"] or "")
-        self.bar["value"] = 100 if item["status"] == "Done" else int(done.group(1)) if done else 0
-        self.name.configure(text=item["name"] or hidden(item["url"]))
-        self.address.configure(text=hidden(item["url"])[:200])
+        found = re.match(r"\s*(\d+)%", item["progress"] or "")
+        self.bar.setValue(100 if item["status"] == "Done" else int(found.group(1)) if found else 0)
+        self.name.setText(item["name"] or hidden(item["url"]))
+        self.address.setText(hidden(item["url"])[:200])
         facts = [status, size_text(item["size"]), item["rate"] if running else "",
                  f"{tr('Time left')}: {item['eta']}" if running and item["eta"] else ""]
-        self.summary.configure(text="   ".join(f for f in facts if f))
+        self.summary.setText("   ".join(f for f in facts if f))
+        if running:
+            self.graph.add(rate_value(item["rate"]))
         detail = detail or {}
         for name, table in self.tables.items():
             if name not in detail:
                 continue
             rows = [TABS[name][2](r) for r in detail[name]]
+            while table.topLevelItemCount() < len(rows):
+                table.addTopLevelItem(QTreeWidgetItem())
+            while table.topLevelItemCount() > len(rows):
+                table.takeTopLevelItem(table.topLevelItemCount() - 1)
             for n, values in enumerate(rows):
-                if table.exists(str(n)):
-                    table.item(str(n), values=values)
-                else:
-                    table.insert("", "end", iid=str(n), values=values)
-            for extra in table.get_children()[len(rows):]:
-                table.delete(extra)
-        if self.map is not None and detail.get("pieces") and detail["pieces"] != self.pieces:
-            self.pieces = detail["pieces"]
-            self.draw(self.pieces)
-
-    def draw(self, pieces):
-        """One square per piece; many pieces share a square, darker when more are here."""
-        self.map.delete("all")
-        cells, across = min(len(pieces), 600), 40
-        for n in range(cells):
-            group = pieces[n * len(pieces) // cells:(n + 1) * len(pieces) // cells]
-            share = sum(group) / len(group)
-            colour = "#6d28d9" if share == 1 else "#b794f4" if share else "#ffffff"
-            x, y = 4 + n % across * 14, 4 + n // across * 14
-            self.map.create_rectangle(x, y, x + 12, y + 12, fill=colour, outline="#999999")
+                row = table.topLevelItem(n)
+                for column, value in enumerate(values):
+                    if row.text(column) != str(value):
+                        row.setText(column, str(value))
+        if self.map is not None and detail.get("pieces"):
+            self.map.set(detail["pieces"])
