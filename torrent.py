@@ -30,7 +30,7 @@ def _params(source):
     lt = lib()
     if source.startswith("magnet:?"):
         return lt.parse_magnet_uri(source)
-    if source.startswith(("http://", "https://")):
+    if source.startswith(("http://", "https://", "ftp://", "ftps://")):
         with engine._open(source) as r:
             data = r.read(10_000_000)
     else:

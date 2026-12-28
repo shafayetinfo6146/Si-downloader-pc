@@ -4,6 +4,11 @@ from tkinter import ttk
 from lang import tr
 
 
+def hidden(url):
+    """The address without the password an ftp:// link may carry."""
+    return re.sub(r"^(ftps?://[^/:@]+):[^/]*@", r"\1:***@", url, flags=re.I)
+
+
 def size_text(n):
     if not n:
         return ""
@@ -54,6 +59,7 @@ class Window:
         self.top.after(600, lambda: self.top.winfo_exists() and self.top.attributes("-topmost", False))
         self.top.geometry("600x420")
         self.top.protocol("WM_DELETE_WINDOW", self.close)
+        self.top.bind("<Escape>", lambda e: self.close())
         head = ttk.Frame(self.top, padding=8)
         head.pack(fill="x")
         self.name = ttk.Label(head, wraplength=570)
@@ -99,8 +105,8 @@ class Window:
         self.seen_running = self.seen_running or running
         done = re.match(r"\s*(\d+)%", item["progress"] or "")
         self.bar["value"] = 100 if item["status"] == "Done" else int(done.group(1)) if done else 0
-        self.name.configure(text=item["name"] or item["url"])
-        self.address.configure(text=item["url"][:200])
+        self.name.configure(text=item["name"] or hidden(item["url"]))
+        self.address.configure(text=hidden(item["url"])[:200])
         facts = [status, size_text(item["size"]), item["rate"] if running else "",
                  f"{tr('Time left')}: {item['eta']}" if running and item["eta"] else ""]
         self.summary.configure(text="   ".join(f for f in facts if f))

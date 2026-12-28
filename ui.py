@@ -25,10 +25,35 @@ def status_text(item):
     return tr(item["status"])
 
 
+THEMES = ["Same as Windows", "Light", "Dark"]
+SHORTCUTS = [("Ctrl+N / Ctrl+V", "Add URL"), ("Enter", "Open / Progress"), ("Ctrl+R", "Resume"), ("Ctrl+S", "Stop"),
+             ("Delete", "Delete"), ("Ctrl+A", "Select all"), ("Ctrl+Up / Ctrl+Down", "Move up / Move down"),
+             ("Shift+F10", "Right-click menu"), ("Ctrl+O", "Open folder"), ("Ctrl+P", "Options"),
+             ("Ctrl+T", "Scheduler"), ("Tab / Shift+Tab", "Move between parts"), ("Esc", "Close a window"),
+             ("Ctrl+Q", "Quit")]
+
+
+def windows_is_dark():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+    except (ImportError, OSError):
+        return False
+
+
+def keys(win, ok=None):
+    """Esc closes a window; Enter does its main action."""
+    win.bind("<Escape>", lambda e: win.destroy())
+    if ok:
+        win.bind("<Return>", lambda e: ok())
+
+
 def run(core):
     data = os.path.dirname(core.HISTORY)
     settings_file = os.path.join(data, "settings.json")
-    settings = {"dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
+    settings = {"theme": "", "dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
                 "connections": 8, "limit_active_only": False, "language": "en", "seed": 0, "quality": "1080",
                 "show_progress": True, "queues": []}
     try:
@@ -36,6 +61,8 @@ def run(core):
             settings.update(json.load(f))
     except (OSError, ValueError, TypeError):
         pass
+    if settings["theme"] not in THEMES:  # before 2.2 there was only a dark mode tick
+        settings["theme"] = "Dark" if settings["dark"] else "Same as Windows"
     old = settings.pop("schedule", {})  # versions before 2.1 had one queue
     if not settings["queues"]:
         settings["queues"] = [{"name": manager.MAIN, "parallel": settings["parallel"], "schedule": old}]
@@ -61,14 +88,21 @@ def run(core):
         core.seeding[0] = int(settings["seed"])
 
     def start(key, item, cookies):
-        os.makedirs(settings["folder"], exist_ok=True)
+        folder = item.get("folder") or settings["folder"]
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            folder = settings["folder"]
+            os.makedirs(folder, exist_ok=True)
         if item["kind"] == "torrent":
-            work, args = core.torrent_worker, (key, item["url"], settings["folder"], not item["queued"])
+            work, args = core.torrent_worker, (key, item["url"], folder,
+                                               not (item["queued"] or item.get("silent")))
         elif item["kind"] == "file":
-            work, args = core.file_worker, (key, item["url"], item["referer"], settings["folder"])
+            work, args = core.file_worker, (key, item["url"], item["referer"], folder, None,
+                                            item.get("filename", ""))
         else:
             work, args = core.worker, (key, item["url"], item["quality"], item["playlist"],
-                                       settings["folder"], item["lang"], cookies)
+                                       folder, item["lang"], cookies, None, item.get("filename", ""))
         threading.Thread(target=work, args=args, daemon=True).start()
 
     downloads = manager.Manager(os.path.join(data, "list.json"), start, core.cancelled.add)
@@ -81,17 +115,34 @@ def run(core):
     style.theme_use("clam")
     view = ["All downloads"]
 
+    shade = [None]  # is the window dark right now
+
     def paint():
-        bg, fg, field = ("#1e1e2e", "#eeeeee", "#2b2b3c") if settings["dark"] else ("#f4f4f7", "#111111", "#ffffff")
-        root.configure(bg=bg)
-        style.configure(".", background=bg, foreground=fg, fieldbackground=field)
+        dark = shade[0] = settings["theme"] == "Dark" or (settings["theme"] != "Light" and windows_is_dark())
+        bg, fg, field = ("#1e1e2e", "#eeeeee", "#2b2b3c") if dark else ("#f4f4f7", "#111111", "#ffffff")
+        # plain widgets (menus, lists, window backgrounds), present and future
+        root.tk_setPalette(background=bg, foreground=fg, activeBackground="#6d28d9", activeForeground="#ffffff",
+                           selectBackground="#6d28d9", selectForeground="#ffffff", insertBackground=fg)
+        style.configure(".", background=bg, foreground=fg, fieldbackground=field, insertcolor=fg,
+                        troughcolor=field, arrowcolor=fg)
         style.configure("Treeview", background=field, foreground=fg, fieldbackground=field, rowheight=24)
         style.configure("Treeview.Heading", background=bg, foreground=fg)
         style.configure("TButton", background=field, padding=(8, 6))
         style.configure("Tool.TButton", padding=(2, 4), anchor="center", justify="center")
+        style.configure("TNotebook.Tab", background=bg, foreground=fg)
+        style.map("TNotebook.Tab", background=[("selected", field)])
         style.map("Treeview", background=[("selected", "#6d28d9")], foreground=[("selected", "#ffffff")])
         style.map("TButton", background=[("active", "#6d28d9")], foreground=[("active", "#ffffff")])
-        style.map("TCombobox", fieldbackground=[("readonly", field)])
+        for name in ("TCheckbutton", "TRadiobutton", "TScrollbar"):
+            style.map(name, background=[("active", field)])
+        style.map("TCombobox", fieldbackground=[("readonly", field)], foreground=[("readonly", fg)])
+        try:  # a dark title bar to match (Windows 10 and later)
+            import ctypes
+            value = ctypes.c_int(dark)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(int(str(root.wm_frame()), 16), 20,
+                                                       ctypes.byref(value), ctypes.sizeof(value))
+        except (ImportError, AttributeError, OSError, ValueError, TypeError):
+            pass
 
     def selected():
         return list(table.selection())
@@ -105,7 +156,7 @@ def run(core):
         link.grid(row=0, column=1, columnspan=3, padx=8, pady=8, sticky="we")
         try:
             clip = str(root.clipboard_get()).strip()
-            if clip.startswith(("http://", "https://", "magnet:?")):
+            if clip.startswith(("http://", "https://", "ftp://", "ftps://", "magnet:?")):
                 link.insert(0, clip)
         except tk.TclError:
             pass
@@ -137,10 +188,11 @@ def run(core):
             if core.torrent.is_torrent(url):
                 added(downloads.add(url, "torrent", later, queue=queue))
                 return
-            if not url.startswith(("http://", "https://")):
-                messagebox.showwarning("SI Downloader", "The address must start with http:// or https://", parent=win)
+            if not url.startswith(("http://", "https://", "ftp://", "ftps://")):
+                messagebox.showwarning("SI Downloader", "The address must start with http://, https:// or ftp://",
+                                       parent=win)
                 return
-            if core.FILE_LINK.search(url):
+            if core.is_file(url):
                 added(downloads.add(url, "file", later, queue=queue))
             else:
                 added(downloads.add(url, "video", later, quality=str(quality.get()),
@@ -160,6 +212,7 @@ def run(core):
 
         ttk.Button(buttons, text=tr("Open .torrent"), command=browse_torrent).pack(side="left", padx=4)
         link.focus_set()
+        keys(win, lambda: accept(False))
 
     def choose_files(names, answer, ready):
         win = tk.Toplevel(root)
@@ -178,6 +231,9 @@ def run(core):
 
         win.protocol("WM_DELETE_WINDOW", lambda: reply(None))
         ttk.Button(win, text=tr("Download"), command=lambda: reply(list(box.curselection()))).pack(pady=(0, 8))
+        win.bind("<Escape>", lambda e: reply(None))
+        win.bind("<Return>", lambda e: reply(list(box.curselection())))
+        box.focus_set()
 
     def resume():
         for key in selected():
@@ -334,9 +390,11 @@ def run(core):
         quality.set(settings["quality"])
         quality.grid(row=5, column=1, padx=8, sticky="w")
         boot = tk.BooleanVar(value=schedule.autostart())
-        dark = tk.BooleanVar(value=settings["dark"])
         ttk.Checkbutton(win, text=tr("Start with Windows"), variable=boot).grid(row=6, column=1, sticky="w")
-        ttk.Checkbutton(win, text=tr("Dark mode"), variable=dark).grid(row=7, column=1, sticky="w")
+        ttk.Label(win, text=tr("Theme")).grid(row=7, column=0, padx=8, sticky="w")
+        theme = ttk.Combobox(win, values=[tr(t) for t in THEMES], state="readonly", width=18)
+        theme.set(tr(settings["theme"]))
+        theme.grid(row=7, column=1, padx=8, sticky="w")
         active_only = tk.BooleanVar(value=settings["limit_active_only"])
         ttk.Checkbutton(win, text=tr("Limit speed only while I use the PC"), variable=active_only).grid(
             row=9, column=1, sticky="w")
@@ -356,7 +414,8 @@ def run(core):
                 return
             settings.update({k: int(v) for k, v in numbers.items()})
             settings.update(folder=str(entries["folder"].get()).strip() or settings["folder"],
-                            quality=str(quality.get()), dark=bool(dark.get()),
+                            quality=str(quality.get()),
+                            theme=next((t for t in THEMES if tr(t) == str(theme.get())), settings["theme"]),
                             limit_active_only=bool(active_only.get()), show_progress=bool(watch.get()))
             settings["queues"][0]["parallel"] = settings["parallel"]
             schedule.autostart(f'"{sys.executable}" --hidden', bool(boot.get()))
@@ -369,6 +428,8 @@ def run(core):
         ttk.Checkbutton(win, text=tr("Show a progress window when a download starts"), variable=watch).grid(
             row=10, column=1, sticky="w")
         ttk.Button(win, text=tr("OK"), command=ok).grid(row=11, column=1, sticky="e", padx=8, pady=8)
+        entries["folder"].focus_set()
+        keys(win, ok)
 
     def scheduler(name=None):
         queue = queue_named(name or current_queue())
@@ -436,6 +497,8 @@ def run(core):
             win.destroy()
 
         ttk.Button(win, text=tr("Apply"), command=apply).grid(row=7, column=1, sticky="e", padx=8, pady=8)
+        entries["start"].focus_set()
+        keys(win, apply)
 
     def when_done(action):
         if action == "nothing":
@@ -548,24 +611,30 @@ def run(core):
                               lambda out, path=path: core.moved(path, out))
 
         ttk.Button(win, text="Move back to downloads", command=take_out).pack(pady=(0, 8))
+        keys(win, take_out)
+        names.focus_set()
 
     def about():
         messagebox.showinfo("SI Downloader", "SI Downloader\n© 2026 shafayetinfo6146")
 
+    def shortcuts():
+        messagebox.showinfo(tr("Keyboard shortcuts"), "\n".join(f"{k}:  {tr(what)}" for k, what in SHORTCUTS))
+
     bar = tk.Menu(root)
     for title, entries in [
-        ("Tasks", [("Add URL", add_dialog), ("Open folder", show_folder), ("Quit", root.destroy)]),
+        ("Tasks", [("Add URL", add_dialog), ("Open folder", show_folder), ("Quit", lambda: quit_app())]),
         ("File", [("Open", play), ("Progress", show_progress), ("Resume", resume), ("Stop", stop), ("Remove", remove),
                   ("Move to vault", lock_files)]),
         ("Downloads", [("Stop all", stop_all), ("Start queue", start_queue), ("Stop queue", stop_queue),
                        ("New queue", new_queue), ("Delete queue", delete_queue),
                        ("Remove finished", remove_finished), ("Vault", open_vault), ("Scheduler", scheduler), ("Options", options)]),
-        ("Help", [("Add to browser", add_extension), ("About", about)]),
+        ("Help", [("Add to browser", add_extension), ("Keyboard shortcuts", shortcuts), ("About", about)]),
     ]:
         menu = tk.Menu(bar, tearoff=0)
         for text, command in entries:
             menu.add_command(label=tr(text), command=command)
-        bar.add_cascade(label=tr(title), menu=menu)
+        bar.add_cascade(label=tr(title), menu=menu,  # Alt+letter opens it
+                        underline=0 if settings["language"] == "en" else -1)
     root.configure(menu=bar)
 
     tools = ttk.Frame(root, padding=6)
@@ -616,7 +685,7 @@ def run(core):
         for n, item in enumerate(shown):
             mark = "" if not item["queued"] else "●" if len(order) == 1 or manager.queue_of(item) not in order \
                 else str(order.index(manager.queue_of(item)) + 1)
-            values = (item["name"] or item["url"], mark, size_text(item["size"]),
+            values = (item["name"] or progress.hidden(item["url"]), mark, size_text(item["size"]),
                       status_text(item), item["eta"], item["rate"], item["added"])
             if table.exists(item["id"]):
                 table.item(item["id"], values=values)
@@ -668,6 +737,58 @@ def run(core):
 
     table.bind("<Button-3>", popup)
 
+    def menu_key(_=None):
+        """The right-click menu, opened from the keyboard under the selected row."""
+        row = table.focus() or next(iter(table.get_children()), "")
+        if row:
+            if row not in table.selection():
+                table.selection_set(row)
+            box = table.bbox(row) or (20, 20, 0, 0)
+            context.tk_popup(table.winfo_rootx() + box[0] + 40, table.winfo_rooty() + box[1] + 20)
+        return "break"
+
+    def enter_list(event):
+        """A list reached with Tab needs a current row, or the arrow keys do nothing."""
+        rows = event.widget.get_children()
+        if rows and not event.widget.focus():
+            picked = event.widget.selection()
+            event.widget.focus(picked[0] if picked else rows[0])
+            if not picked:
+                event.widget.selection_set(rows[0])
+
+    def select_all(_=None):
+        table.selection_set(table.get_children())
+        return "break"
+
+    def move_key(step):
+        move(step)
+        return "break"
+
+    for widget in (table, side):
+        widget.bind("<FocusIn>", enter_list)
+    table.bind("<Return>", double)
+    table.bind("<Delete>", lambda e: remove())
+    table.bind("<Control-a>", select_all)
+    table.bind("<Control-Up>", lambda e: move_key(-1))
+    table.bind("<Control-Down>", lambda e: move_key(1))
+    for name in ("<Shift-F10>", "<App>", "<Menu>"):  # the menu key has a different name per system
+        try:
+            table.bind(name, menu_key)
+        except tk.TclError:
+            pass
+    for key, command in [("n", add_dialog), ("v", add_dialog), ("r", resume), ("s", stop), ("o", show_folder),
+                         ("p", options), ("t", scheduler), ("q", lambda: quit_app())]:
+        for letter in (key, key.upper()):  # also with Caps Lock on
+            root.bind(f"<Control-{letter}>", lambda e, command=command: command())
+    root.bind("<F1>", lambda e: shortcuts())
+
+    def press(event):
+        event.widget.invoke()
+        return "break"
+
+    for kind in ("TButton", "TCheckbutton", "TRadiobutton"):
+        root.bind_class(kind, "<Return>", press)
+
     def show_window():
         root.deiconify()
         root.lift()
@@ -679,15 +800,20 @@ def run(core):
             show_window()
             return {"ok": True}
         if action == "list":
-            return {"downloads": [{"id": i["id"], "name": i["name"] or i["url"], "status": i["status"],
+            return {"downloads": [{"id": i["id"], "name": i["name"] or progress.hidden(i["url"]), "status": i["status"],
                                    "progress": i["progress"]} for i in downloads.items]}
+        if action == "queue":
+            downloads.start_queue(manager.MAIN)
+            return {"ok": True}
         if action == "add":
             url, quality = str(request.get("url", "")), str(request.get("quality", settings["quality"]))
             local = core.torrent.is_torrent(url) and os.path.isfile(url)
-            if not (local or url.startswith(("http://", "https://", "magnet:?"))) or quality not in core.QUALITY:
+            if not (local or url.startswith(("http://", "https://", "ftp://", "ftps://", "magnet:?"))) or quality not in core.QUALITY:
                 return {"ok": False}
-            kind = "torrent" if core.torrent.is_torrent(url) else "file" if core.FILE_LINK.search(url) else "video"
-            item = downloads.add(url, kind, bool(request.get("later")), quality=quality)
+            kind = "torrent" if core.torrent.is_torrent(url) else "file" if core.is_file(url) else "video"
+            item = downloads.add(url, kind, bool(request.get("later")), quality=quality,
+                                 folder=str(request.get("folder") or ""), filename=str(request.get("filename") or ""),
+                                 silent=bool(request.get("silent")), quit=bool(request.get("quit")))
             if request.get("popup"):
                 popup_progress(item)
             return {"ok": True, "id": item["id"]}
@@ -741,6 +867,14 @@ def run(core):
         core.speed[0] = 0 if away else int(settings["limit"]) * 1024
         downloads.tick()
         refresh()
+        wanted = [i for i in downloads.items if i.get("quit") and i["status"] in ("Done", "Duplicate")]
+        if wanted and not downloads.busy():  # started with /q
+            for item in wanted:
+                item["quit"] = False
+            quit_app()
+            return
+        if settings["theme"] == "Same as Windows" and windows_is_dark() != shade[0]:
+            paint()
         for key in list(windows):
             update_window(key)
         if downloads.busy() != awake[0]:

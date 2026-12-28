@@ -49,6 +49,10 @@ try:
     import ctypes
     check("নতুন ডাউনলোডে অগ্রগতির জানালা খোলে",
           wait(lambda: ctypes.windll.user32.FindWindowW(None, "Progress - SI Downloader"), 30))
+    dest = os.path.abspath("switch")
+    subprocess.run([os.path.join(root, "SIDownloader.exe"), "/d", "http://127.0.0.1:9/never.zip",
+                    "/p", dest, "/f", "named.zip", "/a", "/n"], timeout=60)
+    check("IDM-এর মতো কমান্ড (/d /p /f /a /n) কাজ করে", wait(lambda: b"never.zip" in listed(), 30))
     check("কমান্ড লাইন অ্যাপের সাথে কথা বলে",
           subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=60).returncode == 0)
     subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",
@@ -82,6 +86,8 @@ try:
           subprocess.run([sys.executable, "test_torrent.py"], timeout=300).returncode == 0)
     check("অগ্রগতির জানালা আর একাধিক কিউ কাজ করে",
           subprocess.run([sys.executable, "test_windows.py"], timeout=300).returncode == 0)
+    check("FTP ডাউনলোড আর কমান্ডের সুইচ কাজ করে",
+          subprocess.run([sys.executable, "test_tools.py"], timeout=300).returncode == 0)
     time.sleep(3)
     from PIL import ImageGrab
     ImageGrab.grab().save("out/app.png")

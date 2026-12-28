@@ -36,6 +36,38 @@ def tell(key, data):
         jobs.put(("detail", key, data))
 
 
+def is_file(url):
+    """A plain file rather than a video page."""
+    return engine.is_ftp(url) or bool(FILE_LINK.search(url))
+
+
+def switches(args):
+    """IDM-style command line:  /d URL [/p folder] [/f name] [/a] [/n] [/q]  and  /s
+
+    Returns the requests to hand to the window, or [] when there are no switches.
+    """
+    found, value, rest = {}, {"/d": "url", "/p": "folder", "/f": "filename"}, list(args)
+    while rest:
+        word = rest.pop(0)
+        low = word.lower()
+        if low in value and rest:
+            found[value[low]] = rest.pop(0)
+        elif low in ("/a", "/n", "/q", "/s", "/h"):  # /h (hang up a dial-up line) does nothing
+            found[low[1]] = True
+    requests = []
+    if "url" in found:
+        url = found["url"]
+        if url.lower().endswith(".torrent") and os.path.isfile(url):
+            url = os.path.abspath(url)
+        folder_ = os.path.abspath(found["folder"]) if found.get("folder") else ""
+        requests.append({"action": "add", "url": url, "folder": folder_, "filename": found.get("filename", ""),
+                         "later": "a" in found, "silent": "n" in found, "popup": "n" not in found,
+                         "quit": "q" in found})
+    if "s" in found:
+        requests.append({"action": "queue"})
+    return requests
+
+
 def load_history():
     try:
         with open(HISTORY, encoding="utf-8") as f:
@@ -117,10 +149,15 @@ def on_disk(info, audio, target):
     return False
 
 
-def options(quality, playlist, target, hook, lang=""):
+def options(quality, playlist, target, hook, lang="", filename=""):
     o = {"outtmpl": os.path.join(target, "%(title).80s [%(id)s].%(ext)s"), "noplaylist": not playlist,
          "progress_hooks": [hook], "logger": Quiet(), "concurrent_fragment_downloads": 8,
          "continuedl": True, "windowsfilenames": True}
+    if filename and not playlist:  # keep our extension: the real one is known only later
+        stem, ext = os.path.splitext(engine.safe_name(filename))
+        if ext[1:].lower() not in ("mp4", "mkv", "webm", "mp3", "m4a"):
+            stem += ext
+        o["outtmpl"] = os.path.join(target, stem.replace("%", "%%") + ".%(ext)s")
     want = f"[language^={lang}]" if lang else ""
     if quality == "MP3":
         o["format"] = f"ba{want}/ba/b" if lang else "ba/b"
@@ -135,7 +172,7 @@ def options(quality, playlist, target, hook, lang=""):
     return o
 
 
-def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
+def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, filename=""):
     streams = {}  # video and sound arrive as separate files
 
     def hook(d):
@@ -180,7 +217,7 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
                     done.append(path)
                     jobs.put(("file", key, path))
 
-            o = options(quality, playlist, target, hook, lang)
+            o = options(quality, playlist, target, hook, lang, filename)
             if speed[0]:
                 o["ratelimit"] = speed[0]
             o["match_filter"], o["post_hooks"] = skip_duplicates, [finished]
@@ -208,7 +245,7 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None):
                 os.remove(jar)
 
 
-def file_worker(key, url, referer, target, at=None):
+def file_worker(key, url, referer, target, at=None, filename=""):
     def progress(got, size, rate):
         pct = f"{got * 100 / size:.0f}%" if size else f"{got / 1048576:.1f} MB"
         jobs.put(("meta", key, size, (size - got) / rate if size and rate else None))
@@ -227,7 +264,7 @@ def file_worker(key, url, referer, target, at=None):
             else:
                 path = engine.download(url, target, progress, lambda: key in cancelled,
                                        lambda: speed[0], referer,
-                                       lambda rows: tell(key, {"connections": rows}))
+                                       lambda rows: tell(key, {"connections": rows}), filename)
                 remember(k, path)
                 jobs.put(("file", key, path))
                 jobs.put(("update", key, os.path.basename(path), "Done"))
@@ -352,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(min(size, 500000)))
                 url, q = str(data["url"]), data.get("quality", "Best")
                 lang = data.get("lang", "")
-                ok = url.startswith(("http://", "https://", "magnet:?")) and q in QUALITY and lang in LANGS
+                ok = url.startswith(("http://", "https://", "ftp://", "ftps://", "magnet:?")) and q in QUALITY and lang in LANGS
                 if ok and torrent.is_torrent(url):
                     torrent.lib()  # refuse when torrents cannot work here
                     jobs.put(("addtorrent", url))
@@ -378,16 +415,26 @@ def main():
         return
     if "--check-tray" in sys.argv:
         sys.exit(0 if tray.start(lambda name: None, {"show": "a", "stop_all": "b", "quit": "c"}) else 1)
-    link = opened_link(sys.argv[1:])
+    asked = switches(sys.argv[1:])
+    link = None if asked else opened_link(sys.argv[1:])
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError:  # already running
-        if "--hidden" not in sys.argv:
+        if asked:
+            import cli
+            for request in asked:
+                try:
+                    cli.call(request)
+                except (RuntimeError, OSError, ValueError):
+                    pass
+        elif "--hidden" not in sys.argv:
             show_running(link)
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if link:
         jobs.put(("addtorrent", link))
+    for request in asked:
+        jobs.put(("api", request, [], threading.Event()))
     import ui
     ui.run(sys.modules[__name__])
 

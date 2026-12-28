@@ -1,6 +1,6 @@
 [Setup]
 AppName=SI Downloader
-AppVersion=2.1
+AppVersion=2.2
 DefaultDirName={localappdata}\Programs\SI Downloader
 PrivilegesRequired=lowest
 OutputDir=out

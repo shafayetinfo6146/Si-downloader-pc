@@ -1,5 +1,5 @@
-"""Multi-connection file downloader with resume."""
-import json, os, re, threading, time, urllib.parse, urllib.request
+"""Multi-connection file downloader with resume (HTTP, HTTPS, FTP, FTPS)."""
+import ftplib, json, os, re, ssl, threading, time, urllib.parse, urllib.request
 
 PARTS, BLOCK, MIN_SPLIT = 8, 1 << 16, 1 << 20
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SIDownloader"
@@ -9,7 +9,53 @@ class Cancelled(Exception):
     pass
 
 
+def is_ftp(url):
+    return url.lower().startswith(("ftp://", "ftps://"))
+
+
+def _login(url):
+    """A logged in FTP connection and the file's path on that server."""
+    p = urllib.parse.urlsplit(url)
+    if p.scheme.lower() == "ftps":
+        ftp = ftplib.FTP_TLS(context=ssl.create_default_context())  # checks the certificate
+    else:
+        ftp = ftplib.FTP()
+    ftp.connect(p.hostname, p.port or 21, timeout=30)
+    ftp.login(urllib.parse.unquote(p.username or "anonymous"), urllib.parse.unquote(p.password or "anonymous@"))
+    if isinstance(ftp, ftplib.FTP_TLS):
+        ftp.prot_p()
+    ftp.voidcmd("TYPE I")
+    return ftp, urllib.parse.unquote(p.path).lstrip("/")
+
+
+class _FtpBody:
+    """An FTP transfer that reads like an HTTP reply."""
+
+    def __init__(self, url, start):
+        self.ftp, path = _login(url)
+        try:
+            self.sock = self.ftp.transfercmd("RETR " + path, rest=start)
+        except Exception:
+            self.ftp.close()
+            raise
+        self.file = self.sock.makefile("rb")
+        self.status = 200 if start is None else 206
+
+    def read(self, n):
+        return self.file.read(n)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):  # dropping the connection is how a part is cut short
+        self.file.close()
+        self.sock.close()
+        self.ftp.close()
+
+
 def _open(url, start=None, end=None, referer=""):
+    if is_ftp(url):
+        return _FtpBody(url, start)
     headers = {"User-Agent": AGENT, "Accept-Encoding": "identity"}
     if referer.startswith(("http://", "https://")):
         headers["Referer"] = referer
@@ -29,6 +75,18 @@ def safe_name(name):
 
 def probe(url, referer=""):
     """(name, size, resumable). Raises when the link is not a downloadable file."""
+    if is_ftp(url):
+        ftp, path = _login(url)
+        try:
+            size = ftp.size(path) or 0  # fails for folders and missing files
+            try:
+                ranged = ftp.sendcmd("REST 1").startswith("350")
+                ftp.sendcmd("REST 0")
+            except ftplib.Error:
+                ranged = False
+        finally:
+            ftp.close()
+        return safe_name(path.rsplit("/", 1)[-1]), size, ranged and size > 0
     with _open(url, 0, referer=referer) as r:
         h = r.headers
         if h.get_content_type() == "text/html" and h.get_content_disposition() != "attachment":
@@ -41,9 +99,12 @@ def probe(url, referer=""):
 
 
 def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
-             detail=lambda rows: None):
+             detail=lambda rows: None, filename=""):
     """Saves url into folder and returns the path. limit() is bytes per second, 0 = none."""
     name, size, ranged = probe(url, referer)
+    if filename:
+        name = safe_name(filename)
+    parts = min(PARTS, 4) if is_ftp(url) else PARTS  # FTP servers allow few connections
     os.makedirs(folder, exist_ok=True)
     part, state = os.path.join(folder, name + ".sipart"), os.path.join(folder, name + ".sistate")
     todo = None
@@ -56,8 +117,8 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
         except (OSError, ValueError, KeyError):
             pass
     if todo is None:
-        step = max(size // PARTS, 1)
-        todo = [[i * step, size if i == PARTS - 1 else (i + 1) * step] for i in range(PARTS)] \
+        step = max(size // parts, 1)
+        todo = [[i * step, size if i == parts - 1 else (i + 1) * step] for i in range(parts)] \
             if ranged and size >= MIN_SPLIT else [[0, size]]
         with open(part, "wb") as f:
             f.truncate(size)
@@ -65,7 +126,7 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
     got = [size - sum(b - a for a, b in todo) if ranged else 0]
     waiting = [p for p in todo if not size or p[0] < p[1]]
     began, fresh = time.time(), [0]
-    count = PARTS if ranged else 1
+    count = parts if ranged else 1
     lines = [{"got": 0, "piece": None, "mark": 0, "when": began} for _ in range(count)]
 
     def report():
@@ -130,6 +191,14 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
                     break
                 except Exception as e:
                     if attempt == 3 or not ranged:
+                        with lock:
+                            spare = is_ftp(url) and ranged and len(busy) > 1
+                            if spare:  # this server allows fewer connections: leave it to the others
+                                busy.remove(piece)
+                                waiting.append(piece)
+                                line["piece"] = None
+                        if spare:
+                            return
                         errors.append(e)
                         break
                     time.sleep(1 + attempt)
@@ -155,6 +224,8 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
             save()
         # one short wait in all, not one per connection, so the numbers stay fresh
         next((t for t in threads if t.is_alive()), threads[0]).join(0.3)
+    if ranged and not (errors or stopped()) and any(p[0] < p[1] for p in busy + waiting):
+        errors.append(OSError("Download incomplete"))
     if errors or stopped():
         if ranged:
             save()
