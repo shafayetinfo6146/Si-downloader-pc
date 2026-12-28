@@ -1,7 +1,7 @@
 """The main window."""
 import datetime, json, os, sys, threading, tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
-import engine, manager, paths, schedule, vault
+import engine, manager, paths, schedule, tray, vault
 import lang as languages
 from lang import tr
 
@@ -29,7 +29,7 @@ def run(core):
     data = os.path.dirname(core.HISTORY)
     settings_file = os.path.join(data, "settings.json")
     settings = {"dark": False, "limit": 0, "parallel": 1, "folder": core.folder,
-                "connections": 8, "language": "en", "seed": 0, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
+                "connections": 8, "limit_active_only": False, "language": "en", "seed": 0, "quality": "1080", "schedule": dict(schedule.DEFAULT)}
     try:
         with open(settings_file, encoding="utf-8") as f:
             settings.update(json.load(f))
@@ -266,6 +266,9 @@ def run(core):
         dark = tk.BooleanVar(value=settings["dark"])
         ttk.Checkbutton(win, text=tr("Start with Windows"), variable=boot).grid(row=6, column=1, sticky="w")
         ttk.Checkbutton(win, text=tr("Dark mode"), variable=dark).grid(row=7, column=1, sticky="w")
+        active_only = tk.BooleanVar(value=settings["limit_active_only"])
+        ttk.Checkbutton(win, text=tr("Limit speed only while I use the PC"), variable=active_only).grid(
+            row=9, column=1, sticky="w")
 
         ttk.Label(win, text=tr("Language (after restart)")).grid(row=8, column=0, padx=8, sticky="w")
         language = ttk.Combobox(win, values=list(languages.NAMES.values()), state="readonly", width=10)
@@ -282,14 +285,15 @@ def run(core):
                 return
             settings.update({k: int(v) for k, v in numbers.items()})
             settings.update(folder=str(entries["folder"].get()).strip() or settings["folder"],
-                            quality=str(quality.get()), dark=bool(dark.get()))
+                            quality=str(quality.get()), dark=bool(dark.get()),
+                            limit_active_only=bool(active_only.get()))
             schedule.autostart(f'"{sys.executable}" --hidden', bool(boot.get()))
             apply_settings()
             save_settings()
             paint()
             win.destroy()
 
-        ttk.Button(win, text=tr("OK"), command=ok).grid(row=9, column=1, sticky="e", padx=8, pady=8)
+        ttk.Button(win, text=tr("OK"), command=ok).grid(row=10, column=1, sticky="e", padx=8, pady=8)
 
     def scheduler():
         s = settings["schedule"]
@@ -537,18 +541,23 @@ def run(core):
 
     table.bind("<Button-3>", popup)
 
+    def show_window():
+        root.deiconify()
+        root.lift()
+        root.focus_force()
+
     def api(request):
         action, key = request.get("action"), str(request.get("id", ""))
         if action == "show":
-            root.deiconify()
-            root.lift()
+            show_window()
             return {"ok": True}
         if action == "list":
             return {"downloads": [{"id": i["id"], "name": i["name"] or i["url"], "status": i["status"],
                                    "progress": i["progress"]} for i in downloads.items]}
         if action == "add":
             url, quality = str(request.get("url", "")), str(request.get("quality", settings["quality"]))
-            if not url.startswith(("http://", "https://", "magnet:?")) or quality not in core.QUALITY:
+            local = core.torrent.is_torrent(url) and os.path.isfile(url)
+            if not (local or url.startswith(("http://", "https://", "magnet:?"))) or quality not in core.QUALITY:
                 return {"ok": False}
             kind = "torrent" if core.torrent.is_torrent(url) else "file" if core.FILE_LINK.search(url) else "video"
             item = downloads.add(url, kind, bool(request.get("later")), quality=quality)
@@ -571,6 +580,14 @@ def run(core):
                     job[2].append(api(job[1]))
                 finally:
                     job[3].set()
+            elif job[0] == "tray":
+                if job[1] == "show":
+                    show_window()
+                elif job[1] == "stop_all":
+                    stop_all()
+                else:
+                    quit_app()
+                    return
             elif job[0] == "addtorrent":
                 downloads.add(job[1], "torrent")
             elif job[0] == "choose":
@@ -587,6 +604,8 @@ def run(core):
         if action:
             start_queue() if action == "start" else stop_queue()
             save_settings()
+        away = settings["limit_active_only"] and tray.idle_seconds() > 60
+        core.speed[0] = 0 if away else int(settings["limit"]) * 1024
         downloads.tick()
         refresh()
         if downloads.busy() != awake[0]:
@@ -602,9 +621,12 @@ def run(core):
         root.destroy()
 
     paint()
-    root.protocol("WM_DELETE_WINDOW", root.iconify)  # keep running for the extension
+    in_tray = tray.start(lambda name: core.jobs.put(("tray", name)),
+                         {"show": tr("Show"), "stop_all": tr("Stop all"), "quit": tr("Quit")})
+    hide = root.withdraw if in_tray else root.iconify  # closing keeps it running for the extension
+    root.protocol("WM_DELETE_WINDOW", hide)
     if "--hidden" in sys.argv:
-        root.iconify()
+        hide()
     poll()
     root.mainloop()
     downloads.save()

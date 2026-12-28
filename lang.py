@@ -25,7 +25,8 @@ TABLES = {"bn": {
     "Torrent: share for minutes after finishing": "টরেন্ট: শেষে কত মিনিট শেয়ার",
     "Browse": "বাছুন", "Default video quality": "ডিফল্ট ভিডিওর মান",
     "Start with Windows": "Windows-এর সাথে চালু", "Dark mode": "ডার্ক মোড",
-    "Language (after restart)": "ভাষা (আবার চালু করলে)", "OK": "ঠিক আছে", "Apply": "প্রয়োগ করুন",
+    "Language (after restart)": "ভাষা (আবার চালু করলে)", "OK": "ঠিক আছে", "Show": "দেখান",
+    "Limit speed only while I use the PC": "শুধু আমি পিসিতে থাকলে গতি সীমিত করুন", "Apply": "প্রয়োগ করুন",
 }}
 current = ["en"]
 

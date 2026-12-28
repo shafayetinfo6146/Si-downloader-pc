@@ -36,6 +36,16 @@ try:
         second.kill()
         closed = False
     check("অ্যাপ দ্বিতীয়বার আলাদা করে খোলে না", closed)
+    check("ট্রে আইকন বসে",
+          subprocess.run([os.path.join(root, "SIDownloader.exe"), "--check-tray"], timeout=60).returncode == 0)
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\magnet\shell\open\command") as k:
+        command = winreg.QueryValueEx(k, "")[0]
+    check("magnet লিংক অ্যাপে খোলার জন্য নিবন্ধিত", "SIDownloader.exe" in command and "%1" in command)
+    subprocess.run([os.path.join(root, "SIDownloader.exe"),
+                    "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=sitest-magnet"], timeout=60)
+    listed = lambda: subprocess.run([os.path.join(root, "si-cli.exe"), "list"], capture_output=True, timeout=60).stdout
+    check("magnet লিংক খোলা অ্যাপের তালিকায় যায়", wait(lambda: b"magnet:?xt=urn:btih:" in listed(), 30))
     check("কমান্ড লাইন অ্যাপের সাথে কথা বলে",
           subprocess.run([os.path.join(root, "si-cli.exe"), "list"], timeout=60).returncode == 0)
     subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",

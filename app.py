@@ -1,7 +1,7 @@
 import datetime, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import yt_dlp
-import engine, paths, torrent, vault
+import engine, paths, torrent, tray, vault
 vault.DIR = paths.VAULT
 
 HERE = paths.HERE
@@ -280,11 +280,21 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False
 
 
-def show_running():
-    """Asks the copy that is already open to show its window."""
+def opened_link(args):
+    """The magnet link or .torrent file Windows asked us to open, if any."""
+    for arg in args:
+        if arg.startswith("magnet:?"):
+            return arg
+        if arg.lower().endswith(".torrent") and os.path.isfile(arg):
+            return os.path.abspath(arg)
+    return None
+
+
+def show_running(link=None):
+    """Hands a link to the copy that is already open, or just shows its window."""
     import cli
     try:
-        cli.call({"action": "show"})
+        cli.call({"action": "add", "url": link} if link else {"action": "show"})
     except (RuntimeError, OSError, ValueError):
         pass
 
@@ -348,13 +358,18 @@ def main():
     if "--check-torrent" in sys.argv:
         torrent.session()
         return
+    if "--check-tray" in sys.argv:
+        sys.exit(0 if tray.start(lambda name: None, {"show": "a", "stop_all": "b", "quit": "c"}) else 1)
+    link = opened_link(sys.argv[1:])
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError:  # already running
         if "--hidden" not in sys.argv:
-            show_running()
+            show_running(link)
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    if link:
+        jobs.put(("addtorrent", link))
     import ui
     ui.run(sys.modules[__name__])
 

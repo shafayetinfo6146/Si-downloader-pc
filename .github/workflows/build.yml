@@ -41,6 +41,9 @@ jobs:
           pip install playwright pillow
           python -m playwright install chromium
           python test_pc.py
+      - name: Check the extension for Firefox
+        continue-on-error: true
+        run: npx --yes web-ext lint --source-dir extension
       - name: Release
         if: always()
         shell: bash
