@@ -1,13 +1,14 @@
 """The main window (Qt, so that screen readers such as Narrator and NVDA can read it)."""
-import datetime, json, os, platform, re, subprocess, sys, threading, urllib.parse, urllib.request, webbrowser
+import datetime, hashlib, json, os, platform, re, shutil, subprocess, sys, threading, time, urllib.parse
+import urllib.request, webbrowser, zipfile
 from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHeaderView,
-    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
+    QHBoxLayout, QInputDialog, QPlainTextEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
     QPushButton, QSplitter, QStyle, QStyledItemDelegate, QStyleOptionProgressBar, QSystemTrayIcon, QToolBar,
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QSizePolicy)
-import engine, icons, manager, paths, progress, schedule, tray, vault
+import engine, icons, manager, paths, progress, schedule, tray, updates, vault
 import lang as languages
 from lang import tr
 from progress import hidden, size_text
@@ -55,6 +56,50 @@ def newer_build(answer, mine):
     found = re.fullmatch(r"build-(\d+)", str(answer.get("tag_name", "")))
     number = int(found.group(1)) if found else 0
     return number if number > mine else 0
+
+
+def expand(text):
+    """Addresses from pasted text; file[1-3].zip stands for file1.zip, file2.zip, file3.zip."""
+    found = []
+    for line in text.split():
+        if not line.lower().startswith(LINKS):
+            continue
+        span = re.search(r"\[(\d+)-(\d+)\]", line)
+        if span:
+            first, last = span.group(1), span.group(2)
+            width = len(first) if first.startswith("0") else 0
+            for n in range(int(first), min(int(last), int(first) + 499) + 1):
+                found.append(line[:span.start()] + str(n).zfill(width) + line[span.end():])
+        else:
+            found.append(line)
+    return list(dict.fromkeys(found))[:500]
+
+
+def sha256_of(path):
+    value = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            value.update(block)
+    return value.hexdigest()
+
+
+def delete_download(folder, item):
+    """A download's file and its half-finished pieces. Never anything outside what it made."""
+    name, path = item["name"], item["path"]
+    targets = [path] if path else []
+    if name and os.path.basename(name) == name and name not in (".", ".."):
+        for base in [folder] + [os.path.join(folder, label) for label in manager.CATEGORIES]:
+            start = os.path.join(base, name)
+            targets += [start + end for end in (".sipart", ".sistate", ".part", ".ytdl")]
+    for target in targets:
+        try:
+            if os.path.isfile(target):
+                os.remove(target)
+            elif item["kind"] == "torrent" and os.path.isdir(target) \
+                    and os.path.dirname(os.path.abspath(target)) == os.path.abspath(folder):
+                shutil.rmtree(target)
+        except OSError:
+            pass
 
 
 def palette(dark):
@@ -178,6 +223,38 @@ class AddDialog(Dialog):
         return item
 
 
+class ManyDialog(Dialog):
+    """Many links at once."""
+
+    def __init__(self, main):
+        super().__init__(main, tr("Add many links"))
+        self.main = main
+        layout = QVBoxLayout(self)
+        label = QLabel(tr("One link per line. file[1-20].zip adds 20 numbered files."))
+        self.text = QPlainTextEdit(QApplication.clipboard().text())
+        self.text.setMinimumSize(520, 260)
+        self.text.setTabChangesFocus(True)
+        label.setBuddy(self.text)
+        layout.addWidget(label)
+        layout.addWidget(self.text)
+        layout.addWidget(self.buttons((tr("Download now"), lambda: self.add(False), QDialogButtonBox.AcceptRole),
+                                      (tr("Download later"), lambda: self.add(True), QDialogButtonBox.ActionRole),
+                                      (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
+
+    def add(self, later):
+        core, downloads = self.main.core, self.main.downloads
+        links = expand(self.text.toPlainText())
+        for url in links:
+            kind = "torrent" if core.torrent.is_torrent(url) else "file" if core.is_file(url) else "video"
+            # "now" still goes through the queue, so 500 links do not start 500 downloads at once
+            downloads.add(url, kind, True, quality=self.main.settings["quality"], queue=self.main.current_queue())
+        if links and not later:
+            downloads.start_queue(self.main.current_queue())
+        self.accept()
+        self.main.refresh()
+        return len(links)
+
+
 class OptionsDialog(Dialog):
     def __init__(self, main):
         super().__init__(main, tr("Options"))
@@ -186,7 +263,8 @@ class OptionsDialog(Dialog):
         self.entries = {}
         for key, label in [("folder", "Save to"), ("limit", "Speed limit KB/s (0 = none)"),
                            ("connections", "Connections per file (1-16)"), ("parallel", "Queue: files at once (1-8)"),
-                           ("seed", "Torrent: share for minutes after finishing")]:
+                           ("seed", "Torrent: share for minutes after finishing"),
+                           ("proxy", "Proxy (empty = the system's)")]:
             self.entries[key] = QLineEdit(str(settings[key]))
             if key == "folder":
                 self.entries[key].setMinimumWidth(320)
@@ -205,13 +283,20 @@ class OptionsDialog(Dialog):
         self.quality.addItems(main.core.QUALITY)
         self.quality.setCurrentText(settings["quality"])
         form.addRow(tr("Default video quality"), self.quality)
+        self.subtitles = QComboBox()
+        for code in main.core.LANGS:
+            self.subtitles.addItem(code or tr("None"), code)
+        self.subtitles.setCurrentIndex(max(self.subtitles.findData(settings["subtitles"]), 0))
+        form.addRow(tr("Subtitles for videos"), self.subtitles)
         self.checks = {}
         for key, label, value in [("boot", "Start with Windows", schedule.autostart()),
                                   ("limit_active_only", "Limit speed only while I use the PC",
                                    settings["limit_active_only"]),
                                   ("show_progress", "Show a progress window when a download starts",
                                    settings["show_progress"]),
-                                  ("show_complete", "Tell me when a download finishes", settings["show_complete"])]:
+                                  ("show_complete", "Tell me when a download finishes", settings["show_complete"]),
+                                  ("by_type", "Sort into Video, Music, ... folders", settings["by_type"]),
+                                  ("auto_engine", "Update the video engine every week", settings["auto_engine"])]:
             self.checks[key] = QCheckBox(tr(label))
             self.checks[key].setChecked(bool(value))
             form.addRow("", self.checks[key])
@@ -242,7 +327,11 @@ class OptionsDialog(Dialog):
             QMessageBox.warning(self, tr("Options"), tr("Check the numbers"))
             return False
         settings.update({k: int(v) for k, v in numbers.items()})
-        settings.update(folder=self.entries["folder"].text().strip() or settings["folder"],
+        proxy = self.entries["proxy"].text().strip()
+        if proxy and "://" not in proxy:
+            proxy = "http://" + proxy
+        settings.update(folder=self.entries["folder"].text().strip() or settings["folder"], proxy=proxy,
+                        subtitles=self.subtitles.currentData(),
                         quality=self.quality.currentText(), theme=self.theme.currentData(),
                         language=self.language.currentData(),
                         **{k: c.isChecked() for k, c in self.checks.items() if k != "boot"})
@@ -351,11 +440,30 @@ class PropertiesDialog(Dialog):
             field.setReadOnly(True)
             field.setMinimumWidth(440)
             form.addRow(tr(label), field)
+        if item["path"] and os.path.isfile(item["path"]):
+            self.checksum = QLineEdit()
+            self.checksum.setReadOnly(True)
+            compute = QPushButton(tr("Calculate"))
+            compute.setAutoDefault(False)
+            compute.clicked.connect(lambda _=False, path=item["path"]: main.in_background(
+                lambda: sha256_of(path), self.show_checksum))
+            row = QHBoxLayout()
+            row.addWidget(self.checksum)
+            row.addWidget(compute)
+            caption = QLabel("SHA-256")
+            caption.setBuddy(self.checksum)
+            form.addRow(caption, row)
         self.address = QLineEdit(item["url"])
         self.address.setReadOnly(item["run"] is not None or item["status"] == "Done")
         form.addRow(tr("Address"), self.address)
         form.addRow(self.buttons((tr("OK"), self.apply, QDialogButtonBox.AcceptRole),
                                  (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
+
+    def show_checksum(self, value):
+        try:
+            self.checksum.setText(value)
+        except RuntimeError:  # the window was closed meanwhile
+            pass
 
     def apply(self):
         item, url = self.main.downloads.get(self.key), self.address.text().strip()
@@ -403,7 +511,7 @@ class CompleteDialog(Dialog):
 class ChooseDialog(Dialog):
     """Which files of a torrent to fetch. The download waits until this is answered."""
 
-    def __init__(self, main, names, answer, ready):
+    def __init__(self, main, names, answer, ready, button="Download"):
         super().__init__(main, tr("Choose files"))
         layout = QVBoxLayout(self)
         self.list = QListWidget()
@@ -425,7 +533,7 @@ class ChooseDialog(Dialog):
 
         self.accepted.connect(lambda: reply(True))
         self.rejected.connect(lambda: reply(False))
-        layout.addWidget(self.buttons((tr("Download"), self.accept, QDialogButtonBox.AcceptRole),
+        layout.addWidget(self.buttons((tr(button), self.accept, QDialogButtonBox.AcceptRole),
                                       (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
 
 
@@ -453,7 +561,7 @@ class VaultDialog(Dialog):
             path = row.data(KEY)
             self.list.takeItem(self.list.row(row))
             self.main.in_background(lambda path=path: vault.restore(path, self.password, self.main.settings["folder"]),
-                                    lambda out, path=path: self.main.core.moved(path, out))
+                                    lambda out, path=path: self.main.restored(path, out))
 
 
 class Countdown(Dialog):
@@ -518,7 +626,8 @@ class MainWindow(QMainWindow):
         self.settings_file = os.path.join(self.data, "settings.json")
         settings = {"theme": "", "dark": False, "limit": 0, "parallel": 1, "folder": self.core.folder,
                     "connections": 8, "limit_active_only": False, "language": languages.system(), "hidden": [], "seed": 0,
-                    "quality": "1080", "show_progress": True, "show_complete": True, "queues": []}
+                    "quality": "1080", "show_progress": True, "show_complete": True, "queues": [],
+                    "subtitles": "", "proxy": "", "by_type": False, "auto_engine": True}
         try:
             with open(self.settings_file, encoding="utf-8") as f:
                 settings.update(json.load(f))
@@ -546,6 +655,8 @@ class MainWindow(QMainWindow):
         self.core.folder, self.core.speed[0] = s["folder"], int(s["limit"]) * 1024
         engine.PARTS = int(s["connections"])
         self.core.seeding[0] = int(s["seed"])
+        self.core.subtitles[0], self.core.by_type[0] = s["subtitles"], bool(s["by_type"])
+        engine.PROXY[0] = s["proxy"]
         if hasattr(self, "downloads"):
             self.downloads.queues = {q["name"]: int(q["parallel"]) for q in s["queues"]}
 
@@ -553,19 +664,22 @@ class MainWindow(QMainWindow):
         return next((q for q in self.settings["queues"] if q["name"] == name), self.settings["queues"][0])
 
     def start_download(self, key, item, cookies):
-        folder = item.get("folder") or self.settings["folder"]
-        try:
-            os.makedirs(folder, exist_ok=True)
-        except OSError:
-            folder = self.settings["folder"]
-            os.makedirs(folder, exist_ok=True)
+        for folder in (item.get("folder"), self.settings["folder"], paths.DOWNLOADS):
+            if not folder:
+                continue
+            try:  # an unplugged drive or a mistyped path falls back to the next
+                os.makedirs(folder, exist_ok=True)
+                break
+            except OSError:
+                pass
         self.core.limits[item["id"]] = item.get("limit", 0) * 1024
         if item["kind"] == "torrent":
             work, args = self.core.torrent_worker, (key, item["url"], folder,
                                                     not (item["queued"] or item.get("silent")))
         elif item["kind"] == "file":
             work, args = self.core.file_worker, (key, item["url"], item["referer"], folder, None,
-                                                 item.get("filename", ""), item.get("page", ""))
+                                                 item.get("filename", ""), item.get("page", ""),
+                                                 cookies if isinstance(cookies, str) else "")
         else:
             work, args = self.core.worker, (key, item["url"], item["quality"], item["playlist"],
                                             folder, item["lang"], cookies, None, item.get("filename", ""),
@@ -588,6 +702,10 @@ class MainWindow(QMainWindow):
         a = self.action
         self.acts = {
             "add": a("Add URL", self.add_url, "add", ["Ctrl+N", "Ctrl+V"]),
+            "many": a("Add many links", lambda: ManyDialog(self).show(), keys=["Ctrl+M"]),
+            "export": a("Export list and settings", self.export_list),
+            "import": a("Import list and settings", self.import_list),
+            "extract": a("Extract ZIP", self.extract),
             "resume": a("Resume", self.resume, "resume", ["Ctrl+R"]),
             "stop": a("Stop", self.stop, "stop", ["Ctrl+S"]),
             "stop_all": a("Stop all", self.stop_all, "stop_all"),
@@ -694,8 +812,8 @@ class MainWindow(QMainWindow):
 
         bar, a = self.menuBar(), self.acts
         for name, entries in [
-            ("Tasks", ["add", "folder", None, "quit"]),
-            ("File", ["open", "progress", "resume", "stop", "delete", "lock", None, "properties"]),
+            ("Tasks", ["add", "many", "folder", None, "export", "import", None, "quit"]),
+            ("File", ["open", "progress", "resume", "stop", "delete", "extract", "lock", None, "properties"]),
             ("Downloads", ["stop_all", "start_queue", "stop_queue", "new_queue", "delete_queue", "clean", None,
                            "vault", "scheduler", "options"]),
         ]:
@@ -728,7 +846,8 @@ class MainWindow(QMainWindow):
                 menu.addAction(choice)
         menu = bar.addMenu(title("Help"))
         for text, slot in [("Add to browser", self.add_extension), ("Keyboard shortcuts", self.shortcuts),
-                           ("Check for updates", self.check_updates), ("Report a problem", self.report_problem),
+                           ("Check for updates", self.check_updates),
+                           ("Update the video engine", self.update_engine), ("Report a problem", self.report_problem),
                            ("About", self.about)]:
             menu.addAction(self.action(text, slot))
 
@@ -801,7 +920,7 @@ class MainWindow(QMainWindow):
 
     def enable_actions(self):
         chosen = bool(self.table.selectedItems())
-        for name in ("resume", "stop", "delete", "open", "progress", "properties", "lock"):
+        for name in ("resume", "stop", "delete", "open", "progress", "properties", "lock", "extract"):
             self.acts[name].setEnabled(chosen)
 
     def refresh(self):
@@ -838,6 +957,12 @@ class MainWindow(QMainWindow):
                 if row.text(column) != value:
                     row.setText(column, value)
             row.setData(2, Qt.UserRole + 2, item["size"])
+            left = 0
+            for part in item["eta"].split(":") if item["eta"] else []:
+                left = left * 60 + int(part)
+            row.setData(4, Qt.UserRole + 2, left)
+            row.setData(5, Qt.UserRole + 2, progress.rate_value(item["rate"]))
+            row.setData(6, Qt.UserRole + 2, int(item["id"].split("-")[0]) / 1e9)
             if row.data(3, PERCENT) != percent:
                 row.setData(3, PERCENT, percent)
             row.setToolTip(0, values[0])
@@ -903,14 +1028,90 @@ class MainWindow(QMainWindow):
 
     def remove_keys(self, keys, delete_files=False):
         for key in keys:
-            path = self.path_of(key)
+            item = self.downloads.get(key)
+            if not item:
+                continue
+            was_running, item = item["run"], dict(item)
             self.downloads.remove(key)
-            if delete_files and os.path.isfile(path):
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
+            if delete_files:
+                folder = item.get("folder") or self.settings["folder"]
+                taken = {i["path"] for i in self.downloads.items if i["path"]}
+                if item["path"] not in taken:
+                    delete_download(folder, item)
+                    if was_running:  # the download lets go of its files a moment later
+                        QTimer.singleShot(2000, lambda folder=folder, item=item: delete_download(folder, item))
         self.refresh()
+
+    def restored(self, locked, out):
+        self.core.moved(locked, out)
+        for item in self.downloads.items:
+            if item["status"] == "In vault" and item["name"] == os.path.basename(out):
+                item.update(status="Done", path=out)
+                break
+        self.downloads.save()
+        self.refresh()
+
+    def extract(self):
+        for key in self.selected()[:1]:
+            path = self.path_of(key)
+            if not (path and zipfile.is_zipfile(path)):
+                QMessageBox.information(self, "SI Downloader", tr("Choose a finished ZIP file"))
+                return
+            with zipfile.ZipFile(path) as z:
+                names = z.namelist()
+            answer, ready = [], threading.Event()
+            dialog = ChooseDialog(self, names, answer, ready, "Extract")
+            dialog.accepted.connect(lambda path=path, names=names: self.extract_files(
+                path, [names[n] for n in answer[0]]))
+            dialog.show()
+
+    def extract_files(self, path, names):
+        out, n = os.path.splitext(path)[0], 1
+        while os.path.exists(out):  # never write over what is already there
+            out, n = f"{os.path.splitext(path)[0]} ({n})", n + 1
+
+        def work():
+            with zipfile.ZipFile(path) as z:
+                z.extractall(out, names)  # zipfile keeps every name inside "out"
+            return out
+
+        self.in_background(work, open_path if names else lambda _: None)
+
+    def export_list(self, path=""):
+        path = path or QFileDialog.getSaveFileName(self, "", "si-downloader.json", "JSON (*.json)")[0]
+        if path:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"settings": self.settings, "downloads": self.downloads.items}, f)
+
+    def import_list(self, path=""):
+        path = path or QFileDialog.getOpenFileName(self, "", "", "JSON (*.json)")[0]
+        if not path:
+            return 0
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            have = {(i["url"], i["added"]) for i in self.downloads.items}
+            added = 0
+            for old in data["downloads"]:
+                if (old["url"], old["added"]) in have or not str(old["url"]).lower().startswith(LINKS):
+                    continue
+                # only facts are taken over; nothing starts and nothing points at files on this PC
+                item = self.downloads.add(str(old["url"]), str(old["kind"]), True, added=str(old["added"]))
+                item.update(name=os.path.basename(str(old["name"])), size=int(old["size"]), queued=False,
+                            status="Stopped", quality=str(old.get("quality", "1080")))
+                added += 1
+            for key in ("theme", "limit", "connections", "parallel", "quality", "subtitles", "by_type"):
+                if key in data["settings"] and type(data["settings"][key]) is type(self.settings[key]):
+                    self.settings[key] = data["settings"][key]
+        except (OSError, ValueError, KeyError, TypeError):
+            QMessageBox.warning(self, "SI Downloader", tr("That file could not be read"))
+            return 0
+        self.apply_settings()
+        self.save_settings()
+        self.downloads.save()
+        self.paint()
+        self.refresh()
+        return added
 
     def remove_finished(self):
         for item in list(self.downloads.items):
@@ -1003,7 +1204,7 @@ class MainWindow(QMainWindow):
         into = menu.addMenu(tr("Add to queue"))
         for q in self.settings["queues"]:
             into.addAction(tr(q["name"]), lambda _=False, name=q["name"]: self.queue_selected(True, name))
-        for name in ("dequeue", "up", "down", None, "copy", "lock", "delete", None, "properties"):
+        for name in ("dequeue", "up", "down", None, "copy", "extract", "lock", "delete", None, "properties"):
             menu.addSeparator() if name is None else menu.addAction(a[name])
         menu.popup(self.table.viewport().mapToGlobal(point))
 
@@ -1157,11 +1358,40 @@ class MainWindow(QMainWindow):
             number = newer_build(answer, paths.BUILD)
             if not number:
                 QMessageBox.information(self, "SI Downloader", tr("This is the newest version."))
+            elif sys.platform == "win32" and not paths.PORTABLE:
+                if QMessageBox.question(self, "SI Downloader", tr("A newer version is ready. Install it now?")
+                                        + f" (build {number})") == QMessageBox.Yes:
+                    self.in_background(lambda: updates.installer(answer), self.install)
             elif QMessageBox.question(self, "SI Downloader", tr("A newer version is ready. Open its page?")
                                       + f" (build {number})") == QMessageBox.Yes:
                 webbrowser.open(f"https://github.com/shafayetinfo6146/Si-downloader-pc/releases/tag/build-{number}")
 
         self.in_background(work, done)
+
+    def install(self, setup):
+        if not setup:
+            webbrowser.open("https://github.com/shafayetinfo6146/Si-downloader-pc/releases/latest")
+            return
+        subprocess.Popen([setup, "/SILENT"])
+        self.quit_app()
+
+    def update_engine(self):
+        def done(version):
+            QMessageBox.information(self, "SI Downloader", tr("The video engine was updated. Restart the app.")
+                                    + f" ({version})" if version else tr("This is the newest version."))
+
+        self.in_background(updates.fetch, done)
+
+    def update_engine_quietly(self):
+        """Video sites change often; a newer engine is fetched in the background for the next start."""
+        def work():
+            try:
+                updates.fetch()
+            except Exception:
+                pass  # offline: try again next time
+
+        if self.settings["auto_engine"] and updates.due():
+            threading.Thread(target=work, daemon=True).start()
 
     # ---- running
 
@@ -1210,8 +1440,9 @@ class MainWindow(QMainWindow):
         elif kind == "addtorrent":
             self.popup_progress(downloads.add(job[1], "torrent"))
         elif kind == "addfile":
-            url, referer, name, page = (*job[1:], "", "")[:4]
-            self.popup_progress(downloads.add(url, "file", referer=referer, filename=name, page=page))
+            url, referer, name, page, cookie = (*job[1:], "", "", "")[:5]
+            self.popup_progress(downloads.add(url, "file", referer=referer, filename=name, page=page,
+                                              cookies=cookie or None))
         elif kind == "api":
             try:
                 job[2].append(self.api(job[1]))
@@ -1317,6 +1548,7 @@ def run(core):
         window.showMinimized()
     window.timer.start(400)
     window.poll()
+    window.update_engine_quietly()
     app.exec()
     window.downloads.save()
 

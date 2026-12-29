@@ -1,12 +1,42 @@
 """Multi-connection file downloader with resume (HTTP, HTTPS, FTP, FTPS)."""
-import ftplib, json, os, re, ssl, threading, time, urllib.parse, urllib.request
+import base64, ftplib, json, os, re, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 PARTS, BLOCK, MIN_SPLIT = 8, 1 << 16, 1 << 20
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SIDownloader"
 
 
+PROXY = [""]  # "" = whatever the system uses
+_names, _name_lock = set(), threading.Lock()  # part files being written right now
+
+
 class Cancelled(Exception):
     pass
+
+
+def transient(e):
+    """True for a failure that may well go away by itself."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (408, 429, 500, 502, 503, 504)
+    if isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)):
+        return True
+    return str(e) in ("Connection closed early", "Download incomplete")
+
+
+def web_address(url):
+    """(address the server accepts, "Basic ..." or ""): spaces and non-Latin letters are encoded."""
+    p = urllib.parse.urlsplit(url)
+    host, auth = p.netloc, ""
+    if "@" in host:
+        user, host = host.rsplit("@", 1)
+        name, _, password = user.partition(":")
+        pair = f"{urllib.parse.unquote(name)}:{urllib.parse.unquote(password)}"
+        auth = "Basic " + base64.b64encode(pair.encode()).decode()
+    if not host.isascii():
+        name, colon, port = host.partition(":")
+        host = name.encode("idna").decode() + colon + port
+    safe = "/:?#[]@!$&'()*+,;=%~"
+    return urllib.parse.urlunsplit((p.scheme, host, urllib.parse.quote(p.path, safe=safe),
+                                    urllib.parse.quote(p.query, safe=safe), "")), auth
 
 
 def is_ftp(url):
@@ -53,7 +83,7 @@ class _FtpBody:
         self.ftp.close()
 
 
-def _open(url, start=None, end=None, referer=""):
+def _open(url, start=None, end=None, referer="", cookie=""):
     if is_ftp(url):
         return _FtpBody(url, start)
     headers = {"User-Agent": AGENT, "Accept-Encoding": "identity"}
@@ -61,7 +91,15 @@ def _open(url, start=None, end=None, referer=""):
         headers["Referer"] = referer
     if start is not None:
         headers["Range"] = f"bytes={start}-{'' if end is None else end - 1}"
-    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30)
+    address, auth = web_address(url)
+    request = urllib.request.Request(address, headers=headers)
+    # "unredirected": a password or cookie is never passed on to another address
+    if auth:
+        request.add_unredirected_header("Authorization", auth)
+    if cookie:
+        request.add_unredirected_header("Cookie", cookie)
+    handlers = [urllib.request.ProxyHandler({"http": PROXY[0], "https": PROXY[0]})] if PROXY[0] else []
+    return urllib.request.build_opener(*handlers).open(request, timeout=30)
 
 
 def safe_name(name):
@@ -73,7 +111,7 @@ def safe_name(name):
     return stem[:150] + ext[:20] or "download"
 
 
-def probe(url, referer=""):
+def probe(url, referer="", cookie="", tag=None):
     """(name, size, resumable). Raises when the link is not a downloadable file."""
     if is_ftp(url):
         ftp, path = _login(url)
@@ -87,8 +125,10 @@ def probe(url, referer=""):
         finally:
             ftp.close()
         return safe_name(path.rsplit("/", 1)[-1]), size, ranged and size > 0
-    with _open(url, 0, referer=referer) as r:
+    with _open(url, 0, referer=referer, cookie=cookie) as r:
         h = r.headers
+        if tag is not None:  # changes when the file on the server is replaced
+            tag.append((h.get("ETag") or "") + (h.get("Last-Modified") or ""))
         if h.get_content_type() == "text/html" and h.get_content_disposition() != "attachment":
             raise ValueError("This link is a web page, not a file")
         name = h.get_filename() or urllib.parse.unquote(urllib.parse.urlsplit(r.url).path.rsplit("/", 1)[-1])
@@ -99,21 +139,64 @@ def probe(url, referer=""):
 
 
 def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
-             detail=lambda rows: None, filename="", named=lambda name: None):
+             detail=lambda rows: None, filename="", named=lambda name: None, cookie="", place=None):
     """Saves url into folder and returns the path. limit() is bytes per second, 0 = none."""
-    name, size, ranged = probe(url, referer)
+    tag = []
+    name, size, ranged = probe(url, referer, cookie, tag)
+    tag = tag[0] if tag else ""
     if filename:
         name = safe_name(filename)
-    named(name)
-    parts = min(PARTS, 4) if is_ftp(url) else PARTS  # FTP servers allow few connections
+    if place:
+        folder = place(name)
     os.makedirs(folder, exist_ok=True)
+    name, held = _claim(folder, name, url)
+    try:
+        named(name)
+        return _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, referer, detail, cookie)
+    finally:
+        with _name_lock:
+            _names.discard(held)
+
+
+def _claim(folder, name, url):
+    """A part-file name that no other download is writing or keeping a half-done file under."""
+    stem, ext = os.path.splitext(name)
+    n = 0
+    while True:
+        candidate = f"{stem} ({n}){ext}" if n else name
+        base = os.path.join(folder, candidate)
+        with _name_lock:
+            if base.lower() not in _names:
+                try:
+                    with open(base + ".sistate", encoding="utf-8") as f:
+                        owner = json.load(f)["url"]
+                except (OSError, ValueError, KeyError, TypeError):
+                    owner = url
+                if owner == url or not os.path.exists(base + ".sipart"):
+                    _names.add(base.lower())
+                    return candidate, base.lower()
+        n += 1
+
+
+def _mark_from_internet(path):
+    """What browsers do, so Windows still warns before running a downloaded program."""
+    if sys.platform == "win32":
+        try:
+            with open(path + ":Zone.Identifier", "w") as f:
+                f.write("[ZoneTransfer]\r\nZoneId=3\r\n")
+        except OSError:
+            pass  # drives such as FAT32 cannot hold the mark
+
+
+def _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, referer, detail, cookie):
+    parts = min(PARTS, 4) if is_ftp(url) else PARTS  # FTP servers allow few connections
     part, state = os.path.join(folder, name + ".sipart"), os.path.join(folder, name + ".sistate")
     todo = None
     if ranged and os.path.exists(part):
         try:
             with open(state, encoding="utf-8") as f:
                 saved = json.load(f)
-            if saved["url"] == url and saved["size"] == size:
+            if saved["url"] == url and saved["size"] == size and saved.get("tag", tag) in (tag, ""):
                 todo = saved["todo"]
         except (OSError, ValueError, KeyError):
             pass
@@ -156,7 +239,7 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
             return piece
 
     def fetch(piece, line):
-        with _open(url, piece[0] if ranged else None, piece[1] if ranged else None, referer) as r, \
+        with _open(url, piece[0] if ranged else None, piece[1] if ranged else None, referer, cookie) as r, \
                 open(part, "r+b", buffering=0) as f:
             if ranged and r.status != 206:
                 raise OSError("Server stopped allowing parts")
@@ -217,7 +300,7 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
         with lock:
             left = [list(p) for p in busy + waiting if p[0] < p[1]]
         with open(state, "w", encoding="utf-8") as f:
-            json.dump({"url": url, "size": size, "todo": left}, f)
+            json.dump({"url": url, "size": size, "todo": left, "tag": tag}, f)
 
     threads = [threading.Thread(target=work, args=(line,), daemon=True) for line in lines]
     for t in threads:
@@ -244,4 +327,6 @@ def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
     os.replace(part, out)
     if os.path.exists(state):
         os.remove(state)
+    if not is_ftp(url):
+        _mark_from_internet(out)
     return out

@@ -12,7 +12,7 @@ jobs:
       - run: pip install "yt-dlp[default]" pyinstaller cryptography libtorrent==2.0.15 "PySide6-Essentials>=6.8,<7" pillow
       - run: python make_icon.py && echo "BUILD = ${{ github.run_number }}" > build_info.py
         shell: bash
-      - run: pyinstaller --onedir --windowed --name SIDownloader --icon icon.ico --exclude-module tkinter --hidden-import build_info --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
+      - run: pyinstaller --onedir --windowed --name SIDownloader --icon icon.ico --exclude-module tkinter --hidden-import build_info --hidden-import updates --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
       - run: pyinstaller --onefile --console --name si-cli cli.py
       - name: Get ffmpeg and deno
         shell: pwsh
@@ -79,13 +79,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libdbus-1-3
       - run: echo "BUILD = ${{ github.run_number }}" > build_info.py
         shell: bash
-      - run: pyinstaller --onedir --name SIDownloader --exclude-module tkinter --hidden-import build_info --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
+      - run: pyinstaller --onedir --name SIDownloader --exclude-module tkinter --hidden-import build_info --hidden-import updates --collect-all yt_dlp --collect-all yt_dlp_ejs app.py
       - run: pyinstaller --onefile --console --name si-cli cli.py
       - name: Test
         shell: bash
         run: |
           python test_lang.py
           python test_tools.py
+          python test_fixes.py
           ${{ matrix.run }} python test_ui.py
           ${{ matrix.run }} bash test_unix.sh
       - name: Pack

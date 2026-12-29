@@ -1,8 +1,8 @@
 import datetime, hashlib, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
-import yt_dlp
-import engine, paths, torrent, vault
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import engine, manager, paths, torrent, updates, vault
+yt_dlp = updates.load_engine()  # the newest video engine we have
 vault.DIR = paths.VAULT
 
 HERE = paths.HERE
@@ -14,14 +14,21 @@ QUALITY = ["Best", "1080", "720", "480", "360", "240", "144", "MP3"]
 LANGS = ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"]  # "" = the video's own audio
 EXT_DIR = paths.EXTENSION
 HISTORY = os.path.join(paths.DATA, "history.json")
-lock, active = threading.Lock(), set()
+lock, active = threading.Lock(), {}  # what is being fetched -> the download fetching it
+running = set()  # downloads transferring now; they share the overall speed limit
 speed = [0]  # bytes per second, 0 = no limit
 limits = {}  # download id -> its own bytes per second
 seeding = [0]  # minutes to keep sharing a finished torrent
+subtitles = [""]  # language of the subtitles to add to videos, "" = none
+by_type = [False]  # save into Video, Music... folders
+RETRIES, RETRY_WAIT = 3, 5
+# parts of a link that change every time although the file is the same
+SIGNATURE = re.compile(r"(token|sig|signature|expires?|exp|e|st|t|hash|hmac|auth|key|policy|hdnts|hdnea|x-amz-.*|x-goog-.*|key-pair-id|_)$", re.I)
 watching = set()  # ids of downloads whose progress window is open
 FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
 STREAM = re.compile(r"\.(m3u8|mpd)($|\?|#)", re.I)
 MEDIA = re.compile(r"\.(mp4|webm|mkv|mov|m4v|ogv)$", re.I)
+RETRY = re.compile(r"timed out|Connection (reset|refused|aborted)|Temporary failure|HTTP Error (408|429|50\d)|Remote end closed", re.I)
 jobs, slots, cancelled = queue.Queue(), threading.Semaphore(8), set()
 folder = paths.DOWNLOADS
 
@@ -33,8 +40,9 @@ class Quiet:
 
 
 def cap(key):
-    """The tighter of the overall limit and this download's own; 0 = none."""
-    return min((v for v in (speed[0], limits.get(key.split("#")[0], 0)) if v), default=0)
+    """The tighter of this download's share of the overall limit and its own limit; 0 = none."""
+    share = speed[0] // max(len(running), 1) if speed[0] else 0
+    return min((v for v in (share, limits.get(key.split("#")[0], 0)) if v), default=0)
 
 
 def watched(key):
@@ -131,9 +139,54 @@ def cookie_file(cookies):
     return path
 
 
+def plain(url):
+    """The address without its signature, so an expired-and-renewed link is still the same file."""
+    p = urlsplit(url)
+    pairs = parse_qsl(p.query, keep_blank_values=True)
+    kept = [(k, v) for k, v in pairs if not SIGNATURE.match(k)]
+    if len(kept) == len(pairs):
+        return url
+    return urlunsplit((p.scheme, p.netloc, p.path, urlencode(kept), ""))
+
+
 def place_key(url, page):
     """The same stream or media file on the same page, even when its signature changes."""
-    return f"at {page.split('#')[0]} {urlsplit(url).path}"
+    p = urlsplit(plain(url))
+    return f"at {page.split('#')[0]} {p.path}" + (f"?{p.query}" if p.query else "")
+
+
+def claim(what, key):
+    """True when `what` is now ours. Waits for a stopped download that has not let go yet."""
+    while True:
+        with lock:
+            holder = active.get(what)
+            if holder is None or holder == key:
+                active[what] = key
+                return True
+        if holder not in cancelled or key in cancelled:
+            return False
+        time.sleep(0.2)
+
+
+def release(key):
+    with lock:
+        for what in [w for w, holder in active.items() if holder == key]:
+            del active[what]
+
+
+def pause_before_retry(key, attempt):
+    jobs.put(("update", key, None, f"Retrying {attempt}/{RETRIES}..."))
+    end = time.time() + RETRY_WAIT * attempt
+    while time.time() < end and key not in cancelled:
+        time.sleep(0.2)
+
+
+def sorted_folder(target, name, kind="file", quality=""):
+    """target, or its Video / Music / ... folder when that is switched on."""
+    if not by_type[0] or target != folder:
+        return target
+    label = manager.category({"kind": kind, "name": name, "url": name, "quality": quality})
+    return os.path.join(target, label)
 
 
 def video_key(info, audio):
@@ -185,6 +238,9 @@ def options(quality, playlist, target, hook, lang="", filename=""):
             o["format"] = f"bv*{h}+ba{want}/b{h}{want}/" + o["format"]
         o["merge_output_format"] = "mp4"
         o["format_sort"] = ["res", "vcodec:h264", "acodec:m4a"]
+        if subtitles[0]:
+            o.update(writesubtitles=True, writeautomaticsub=True, subtitleslangs=[subtitles[0]],
+                     postprocessors=[{"key": "FFmpegEmbedSubtitle"}])
     return o
 
 
@@ -208,26 +264,24 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
             live["params"]["ratelimit"] = cap(key) or None
     while at and time.time() < at and key not in cancelled:
         time.sleep(1)
+    direct = False
     with slots:
         jar = None
         try:
             if key in cancelled:
                 raise yt_dlp.utils.DownloadCancelled()
             audio = quality == "MP3"
-            current, claimed, done, skipped = [None], set(), [], []
+            current, done, skipped = [None], [], []
+            running.add(key)
+            target = sorted_folder(target, "", "video", quality)
 
             def skip_duplicates(info, incomplete=False):
                 if incomplete:  # playlist entry not fully read yet
                     return None
                 k = place_key(url, referer) + (" audio" if audio else "") if referer else video_key(info, audio)
-                with lock:
-                    busy = k in active and k not in claimed
-                if busy or on_disk(info, audio, target, k):
+                if not claim(k, key) or on_disk(info, audio, target, k):
                     skipped.append(k)
                     return "duplicate"
-                with lock:
-                    active.add(k)
-                claimed.add(k)
                 current[0] = k
 
             def finished(path):
@@ -239,18 +293,36 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
             o = options(quality, playlist, target, hook, lang, filename)
             if cap(key):
                 o["ratelimit"] = cap(key)
+                o["concurrent_fragment_downloads"] = 1  # the limit is per fragment
+            if engine.PROXY[0]:
+                o["proxy"] = engine.PROXY[0]
             o["match_filter"], o["post_hooks"] = skip_duplicates, [finished]
             if referer:
                 o["http_headers"] = {"Referer": referer}
             if cookies:
                 o["cookiefile"] = jar = cookie_file(cookies)
-            try:
-                with yt_dlp.YoutubeDL(o) as y:
-                    live["params"] = getattr(y, "params", {})
-                    y.download([url])
-            finally:
-                with lock:
-                    active.difference_update(claimed)
+            attempt = 0
+            while True:
+                try:
+                    with yt_dlp.YoutubeDL(o) as y:
+                        live["params"] = getattr(y, "params", {})
+                        y.download([url])
+                    break
+                except yt_dlp.utils.DownloadCancelled:
+                    raise
+                except Exception as e:
+                    message = str(e)
+                    if "subtitle" in message.lower() and o.pop("writesubtitles", None):
+                        o.pop("writeautomaticsub", None)  # the video matters more
+                        o["postprocessors"] = [p for p in o.get("postprocessors", [])
+                                               if p["key"] != "FFmpegEmbedSubtitle"]
+                        continue
+                    if attempt >= RETRIES or not RETRY.search(message):
+                        raise
+                    attempt += 1
+                    pause_before_retry(key, attempt)
+                    if key in cancelled:
+                        raise yt_dlp.utils.DownloadCancelled()
             if skipped and not done:
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             elif skipped:
@@ -261,36 +333,61 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
         except yt_dlp.utils.DownloadCancelled:
             jobs.put(("update", key, None, "Cancelled"))
         except Exception as e:
-            jobs.put(("update", key, None, "Failed: " + str(e)[:150]))
+            if "Unsupported URL" in str(e) and plain_file(url, referer):
+                direct = True
+            else:
+                jobs.put(("update", key, None, "Failed: " + str(e)[:150]))
         finally:
+            release(key)
+            running.discard(key)
             if jar and os.path.exists(jar):
                 os.remove(jar)
+    if direct:  # the link turned out to be a file, not a page with a video
+        file_worker(key, url, referer, target, None, filename)
 
 
-def file_worker(key, url, referer, target, at=None, filename="", page=""):
+def plain_file(url, referer):
+    try:
+        engine.probe(url, referer)
+        return True
+    except Exception:
+        return False
+
+
+def file_worker(key, url, referer, target, at=None, filename="", page="", cookie=""):
     def progress(got, size, rate):
         pct = f"{got * 100 / size:.0f}%" if size else f"{got / 1048576:.1f} MB"
         jobs.put(("meta", key, size, (size - got) / rate if size and rate else None))
         jobs.put(("update", key, None, f"{pct}  {rate / 1048576:.1f} MB/s"))
     while at and time.time() < at and key not in cancelled:
         time.sleep(1)
-    k = "file " + url
+    k = "file " + plain(url)
     with slots:
-        with lock:
-            busy = k in active
-            active.add(k)
         try:
             old = load_history().get(k)
             here = place_key(url, page) if page and MEDIA.search(urlsplit(url).path) else ""
             if here and not still_there(old, target):
                 old = load_history().get(here)
-            if busy or still_there(old, target):
+            if not claim(k, key) or still_there(old, sorted_folder(target, os.path.basename(old or ""))):
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
-                path = engine.download(url, target, progress, lambda: key in cancelled,
-                                       lambda: cap(key), referer,
-                                       lambda rows: tell(key, {"connections": rows}), filename,
-                                       lambda name: jobs.put(("name", key, name)))
+                running.add(key)
+                attempt = 0
+                while True:
+                    try:
+                        path = engine.download(url, target, progress, lambda: key in cancelled,
+                                               lambda: cap(key), referer,
+                                               lambda rows: tell(key, {"connections": rows}), filename,
+                                               lambda name: jobs.put(("name", key, name)), cookie,
+                                               lambda name: sorted_folder(target, name))
+                        break
+                    except Exception as e:
+                        if attempt >= RETRIES or not engine.transient(e):
+                            raise
+                        attempt += 1
+                        pause_before_retry(key, attempt)
+                        if key in cancelled:
+                            raise engine.Cancelled()
                 remember(k, path)
                 if here:
                     remember(here, path)
@@ -302,9 +399,8 @@ def file_worker(key, url, referer, target, at=None, filename="", page=""):
         except Exception as e:
             state = "Failed: " + str(e)[:150]
         finally:
-            if not busy:
-                with lock:
-                    active.discard(k)
+            release(key)
+            running.discard(key)
         jobs.put(("update", key, None, state))
 
 
@@ -323,38 +419,32 @@ def torrent_worker(key, source, target, ask=True):
                 return None
         return answer[0]
 
-    claimed = []
-
     def seen(info_hash):
-        k = "torrent " + info_hash
-        with lock:
-            if k in active:
-                return True
-            active.add(k)
-        claimed.append(k)
-        old = load_history().get(k)
-        return still_there(old, target)
+        if not claim("torrent " + info_hash, key):
+            return True
+        return still_there(load_history().get("torrent " + info_hash), target)
+
+    def complete(info_hash, path, everything):
+        if everything:  # after a partial choice the rest can still be fetched later
+            remember("torrent " + info_hash, path)
+        jobs.put(("file", key, path))
 
     with slots:
         try:
             if key in cancelled:
                 raise engine.Cancelled()
+            running.add(key)
             info_hash, path = torrent.download(source, target, progress, lambda: key in cancelled,
                                                lambda: cap(key), choose if ask else None, seen, seeding[0],
-                                               lambda data: tell(key, data), lambda: watched(key))
-            if path is None:
-                state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
-            else:
-                remember("torrent " + info_hash, path)
-                jobs.put(("file", key, path))
-                state = "Done"
+                                               lambda data: tell(key, data), lambda: watched(key), complete)
+            state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে" if path is None else "Done"
         except engine.Cancelled:
             state = "Cancelled"
         except Exception as e:
             state = "Failed: " + str(e)[:150]
         finally:
-            with lock:
-                active.difference_update(claimed)
+            release(key)
+            running.discard(key)
         jobs.put(("update", key, None, state))
 
 
@@ -424,9 +514,15 @@ class Handler(BaseHTTPRequestHandler):
                 elif ok and data.get("file"):
                     # refuse unless we can really fetch it, so the browser keeps its own download
                     referer = str(data.get("referer", ""))
-                    engine.probe(url, referer)
-                    jobs.put(("addfile", url, referer, str(data.get("name", ""))[:150],
-                              str(data.get("page", ""))))
+                    cookie = "; ".join(f"{c['name']}={c['value']}" for c in data.get("cookies") or []
+                                       if not any(ch in f"{c['name']}{c['value']}" for ch in "\r\n;"))
+                    found = engine.probe(url, referer, cookie)
+                    # a one-time link can answer with something else the second time
+                    size = int(data.get("size") or 0)
+                    ok = not (size > 0 and found[1] > 0 and size != found[1])
+                    if ok:
+                        jobs.put(("addfile", url, referer, str(data.get("name", ""))[:150],
+                                  str(data.get("page", "")), cookie))
                 elif ok:
                     extra = {}
                     page, name = str(data.get("page", "")), str(data.get("name", ""))[:80]
@@ -445,6 +541,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    if "--fetch-engine" in sys.argv:  # the build checks that a downloaded engine is really used
+        updates.fetch(force=True)
+        return
+    if "--check-engine" in sys.argv:
+        sys.exit(0 if updates.FOLDER in (yt_dlp.__file__ or "") else 1)
     if "--check-torrent" in sys.argv:
         torrent.session()
         return

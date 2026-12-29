@@ -7,10 +7,13 @@ const post = async ({login, ...body}) => {
 };
 api.runtime.onInstalled.addListener(() =>
   api.contextMenus.create({id: "si", title: chrome.i18n.getMessage("menu"), contexts: ["page", "link", "video", "audio"]}));
-api.contextMenus.onClicked.addListener(i => {
+api.contextMenus.onClicked.addListener(async i => {
   if (i.linkUrl && i.linkUrl.startsWith("magnet:?")) return post({url: i.linkUrl});
   const src = i.srcUrl && i.srcUrl.startsWith("http") ? i.srcUrl : null;
-  post({url: i.linkUrl || src || i.pageUrl, quality: "Best"});
+  const url = i.linkUrl || src || i.pageUrl;
+  // a link to a file goes to the file downloader; if it turns out to be a page, read it for a video
+  if (big.test(url.split(/[?#]/)[0]) && await post({url, file: true, referer: i.pageUrl})) return true;
+  return post({url, quality: "Best"});
 });
 
 // Streams (HLS / DASH) each tab has asked for, for players that hide the video behind "blob:".
@@ -20,13 +23,27 @@ let seen = {};
 const ready = session ? new Promise(done => session.get({seen: {}}, got => { seen = got.seen; done(); })) : Promise.resolve();
 const keep = () => session && session.set({seen});
 const forget = tab => ready.then(() => { if (seen[tab]) { delete seen[tab]; keep(); } });
+// A page can hold several videos. Each stream is a playlist plus the pieces next to it, so the
+// one whose pieces are arriving now is the video that is playing.
+const posted = new Set();  // files the browser fetched by sending a form: a plain request would differ
+const folder = u => u.split(/[?#]/)[0].replace(/[^/]*$/, "");
 api.webRequest.onBeforeRequest.addListener(d => {
+  if (d.method === "POST" && (d.type === "main_frame" || d.type === "sub_frame")) posted.add(d.url);
   if (d.tabId < 0) return;
   if (d.type === "main_frame") { forget(d.tabId); return; }
-  if (!/\.(m3u8|mpd)(\?|#|$)/i.test(d.url)) return;
+  const playlist = /\.(m3u8|mpd)(\?|#|$)/i.test(d.url);
+  if (!playlist && !/\.(ts|m4s|m4a|m4v|aac|cmfv|cmfa|mp4)(\?|#|$)/i.test(d.url)) return;
   ready.then(() => {
     const list = seen[d.tabId] = seen[d.tabId] || [];
-    if (list.length < 20 && !list.some(s => s.url === d.url)) { list.push({url: d.url, frame: d.frameId}); keep(); }
+    const own = list.filter(s => s.frame === d.frameId && d.url.startsWith(folder(s.url)))
+      .sort((a, b) => folder(b.url).length - folder(a.url).length)[0];
+    const now = Date.now();
+    if (own) {  // a quality list or a piece of a stream we know
+      if (!playlist && now - own.last < 1000) return;
+      own.last = now;
+    } else if (playlist && list.length < 40) list.push({url: d.url, frame: d.frameId, last: now});
+    else return;
+    keep();
   });
 }, {urls: ["http://*/*", "https://*/*"]});
 api.tabs.onUpdated.addListener((tab, change) => change.url && forget(tab));
@@ -42,7 +59,8 @@ async function handle({stream, video, ...m}, sender) {
   if (stream && tab) {
     await ready;
     const list = seen[tab.id] || [];
-    const found = list.find(s => s.frame === sender.frameId) || list[0];  // the first is usually the master list
+    const mine = list.filter(s => s.frame === sender.frameId);
+    const found = (mine.length ? mine : list).slice().sort((a, b) => b.last - a.last)[0];
     if (found) Object.assign(m, {url: found.url, page, name: title});
   }
   if (video) {  // a plain media file under a player
@@ -67,7 +85,10 @@ async function take(item) {
   if (!big.test(name) && !archive.test(item.mime || "") && !(size > 5 * 1048576)) return;
   const call = (fn) => new Promise(done => chrome.downloads[fn](item.id, () => done(!chrome.runtime.lastError)));
   if (!await call("pause")) return;
-  if (await post({url, file: true, referer: item.referrer || "", name: given})) {
+  if (posted.has(item.url)) return void await call("resume");
+  // the browser would have sent its cookies for this file, so the app gets the same ones
+  const cookies = await new Promise(done => chrome.cookies.getAll({url}, done));
+  if (await post({url, file: true, referer: item.referrer || "", name: given, cookies, size: item.totalBytes || 0})) {
     await call("cancel");
     chrome.downloads.erase({id: item.id});
   } else await call("resume");

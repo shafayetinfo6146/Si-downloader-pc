@@ -189,6 +189,38 @@ first["path"] = path
 main.remove_keys([first["id"]], delete_files=True)
 assert not os.path.exists(path) and len(main.downloads.items) == 3
 assert ui.newer_build({"tag_name": "build-30"}, 29) == 30 and not ui.newer_build({"tag_name": "build-30"}, 30)
+# many links, a numbered pattern, and a list that goes out and comes back
+assert ui.expand("see http://a/f[08-10].zip http://a/x.zip text") == \
+    ["http://a/f08.zip", "http://a/f09.zip", "http://a/f10.zip", "http://a/x.zip"]
+many = ui.ManyDialog(main)
+many.text.setPlainText("http://127.0.0.1:9/p[1-3].zip")
+assert many.add(True) == 3 and len(main.downloads.items) == 6
+exported = os.path.join(box, "list-export.json")
+main.export_list(exported)
+for item in list(main.downloads.items):
+    if item["name"] == "" and "/p" in item["url"]:
+        main.downloads.remove(item["id"])
+assert main.import_list(exported) == 3
+# ZIP contents, chosen files only, and its checksum
+import zipfile
+archive = os.path.join(box, "pack.zip")
+with zipfile.ZipFile(archive, "w") as z:
+    z.writestr("one.txt", "1")
+    z.writestr("two.txt", "2")
+ui.open_path = lambda path: None
+main.extract_files(archive, ["two.txt"])
+wanted = os.path.join(box, "pack", "two.txt")
+end = time.time() + 10
+while not os.path.exists(wanted) and time.time() < end:
+    settle(0.1)
+assert os.path.exists(wanted) and not os.path.exists(os.path.join(box, "pack", "one.txt"))
+assert len(ui.sha256_of(archive)) == 64
+# deleting also removes the half-finished pieces
+left = [os.path.join(box, "half.bin" + end) for end in (".sipart", ".sistate")]
+for path in left:
+    open(path, "w").write("x")
+ui.delete_download(box, {"name": "half.bin", "path": "", "kind": "file"})
+assert not any(os.path.exists(path) for path in left)
 # right-to-left
 main.settings["language"] = "ar"
 main.save_settings()

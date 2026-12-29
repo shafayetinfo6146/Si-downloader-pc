@@ -73,7 +73,7 @@ def snapshot(handle):
 
 
 def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, seen=None, seed_minutes=0,
-             detail=None, watched=lambda: True):
+             detail=None, watched=lambda: True, complete=lambda key, path, everything: None):
     """Returns (info hash, path). path is None when seen(hash) says it is already on the PC.
 
     progress(done, total, speed, note); choose(names) returns the wanted indexes or None.
@@ -107,12 +107,14 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
         key, info = str(handle.info_hashes().get_best()), handle.torrent_file()
         if seen and seen(key):
             return key, None
+        everything = True
         files = info.files()
         if choose and files.num_files() > 1:
             handle.pause()
             wanted = choose([files.file_path(i) for i in range(files.num_files())])
             if not wanted:
                 raise engine.Cancelled()
+            everything = len(wanted) == files.num_files()
             handle.prioritize_files([4 if i in wanted else 0 for i in range(files.num_files())])
             handle.resume()
             time.sleep(1)  # priorities apply asynchronously
@@ -123,12 +125,14 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
                 break
             progress(status.total_wanted_done, status.total_wanted, status.download_rate,
                      f"{status.num_peers} peers")
+        path = os.path.join(folder, info.name())
+        complete(key, path, everything)
         until = time.time() + seed_minutes * 60
         while time.time() < until and not stopped():
             status = handle.status()
             progress(status.total_wanted_done, status.total_wanted, status.upload_rate, "Seeding")
             report()
             time.sleep(1)
-        return key, os.path.join(folder, info.name())
+        return key, path
     finally:
         ses.remove_torrent(handle)  # the downloaded files stay

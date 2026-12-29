@@ -103,8 +103,15 @@ class Manager:
             self._stop(item["run"])
             self.runs.pop(item["run"], None)
             item["run"] = None
-        if item["status"] in (*ACTIVE, "Queued"):
+        if item["path"] and "Seeding" in str(item["progress"]):  # complete: only the sharing stops
+            item.update(status="Done", progress="100%", rate="", eta="", queued=False)
+        elif item["status"] in (*ACTIVE, "Queued"):
             item.update(status="Stopped", rate="", eta="")
+        # stopping the last one is not "the queue finished": no shut down, no sleep
+        name = queue_of(item)
+        if item["queued"] and name in self.on and not any(
+                queue_of(i) == name and i["queued"] and (i["run"] or i["status"] == "Queued") for i in self.items):
+            self.on.pop(name)
         self.save()
 
     def stop_all(self):
@@ -217,6 +224,9 @@ class Manager:
             item.update(status="Failed", note=state[8:], queued=False)
         elif state == "Cancelled":
             item["status"] = "Stopped"
+        elif state.startswith("Retrying"):
+            item.update(status="Downloading", progress=state, rate="")
+            return
         elif state.startswith("Scheduled"):
             item.update(status="Scheduled", note=state)
             return

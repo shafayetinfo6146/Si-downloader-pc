@@ -215,7 +215,10 @@
     document.querySelectorAll("a[href]").forEach(a => {
       if (!shown(a)) return;
       const img = a.querySelector("img, video, picture");
-      const ok = host ? sites[host].test(a.href) : file.test(a.href) || (img && new URL(a.href, location.href).origin === location.origin && new URL(a.href, location.href).pathname !== "/");
+      // elsewhere: a file link, or a thumbnail that says it is a video (a length, or "video" in its address)
+      const thumb = img && new URL(a.href, location.href).origin === location.origin &&
+        (/video|watch|clip|\/v\//i.test(new URL(a.href, location.href).pathname) || /\b\d{1,2}:\d\d\b/.test(a.textContent));
+      const ok = host ? sites[host].test(a.href) : file.test(a.href) || thumb;
       if (ok) add(a.href, a.title || a.getAttribute("aria-label") || (img && img.alt) || a.textContent);
     });
     document.querySelectorAll("video, video source").forEach(v => { if (file.test(v.src)) add(v.src, document.title); });
