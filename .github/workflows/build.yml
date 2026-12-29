@@ -62,14 +62,13 @@ jobs:
           grep -q "✅" $notes || extra=(--prerelease)
           gh release create build-${{ github.run_number }} "${files[@]}" "${extra[@]}" --title "SI Downloader PC ${{ github.run_number }}" --notes-file $notes
 
-  unix:  # Linux and macOS: experimental, added to the same release
+  unix:  # Linux: experimental, added to the same release (macOS is paused)
     needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
           - {os: ubuntu-latest, name: Linux, run: "xvfb-run -a"}
-          - {os: macos-latest, name: macOS, run: ""}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
