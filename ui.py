@@ -3,7 +3,7 @@ import datetime, json, os, platform, re, subprocess, sys, threading, urllib.pars
 from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPalette
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHeaderView,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
     QPushButton, QSplitter, QStyle, QStyledItemDelegate, QStyleOptionProgressBar, QSystemTrayIcon, QToolBar,
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QSizePolicy)
@@ -662,6 +662,9 @@ class MainWindow(QMainWindow):
         self.table.setIconSize(QSize(18, 18))
         for n, (_, _, width) in enumerate(COLUMNS):
             self.table.setColumnWidth(n, width)
+        self.table.header().setStretchLastSection(False)
+        self.table.header().setSectionResizeMode(0, QHeaderView.Stretch)  # the name takes the room left
+        self.table.header().setMinimumSectionSize(30)
         self.table.setItemDelegateForColumn(3, StatusBar(self.table))
         self.table.itemActivated.connect(lambda *a: self.activate())
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)

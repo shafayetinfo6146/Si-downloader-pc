@@ -87,7 +87,8 @@ class Graph(QWidget):
             p.setPen(QPen(QColor(icons.VIOLET), 2))
             p.drawPolyline(QPolygonF(points))
         p.setPen(self.palette().text().color())
-        p.drawText(self.rect().adjusted(6, 2, -6, 0), Qt.AlignTop | Qt.AlignLeft, f"{top:.1f} MB/s")
+        if self.values:
+            p.drawText(self.rect().adjusted(6, 2, -6, 0), Qt.AlignTop | Qt.AlignLeft, f"{top:.1f} MB/s")
 
 
 class Pieces(QWidget):

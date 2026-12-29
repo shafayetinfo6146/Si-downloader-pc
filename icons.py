@@ -128,6 +128,11 @@ def _document(p, c):
         _line(p, (22, y), (42, y))
 
 
+def _done(p, c):
+    p.drawEllipse(QRectF(7, 7, 50, 50))
+    _line(p, (19, 33), (28, 42), (46, 23))
+
+
 def _torrent(p, c):
     p.setPen(QPen(QColor(c), 12, Qt.SolidLine, Qt.FlatCap))
     path = QPainterPath(QPointF(16, 10))
@@ -142,7 +147,7 @@ DRAW = {
     "delete": (_delete, RED), "clean": (_clean, RED), "options": (_options, GREY), "scheduler": (_scheduler, BLUE),
     "start_queue": (_start_queue, GREEN), "stop_queue": (_stop_queue, AMBER), "vault": (_vault, VIOLET),
     "folder": (_folder, AMBER), "video": (_video, RED), "music": (_music, VIOLET), "program": (_program, BLUE),
-    "zip": (_zip, AMBER), "document": (_document, BLUE), "torrent": (_torrent, RED), "done": (_clean, GREEN),
+    "zip": (_zip, AMBER), "document": (_document, BLUE), "torrent": (_torrent, RED), "done": (_done, GREEN),
 }
 
 
