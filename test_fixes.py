@@ -104,5 +104,33 @@ m.finished_file(item["run"], results["/a/same.bin"])
 m.update(item["run"], None, "100% Seeding  0.1 MB/s")
 m.stop(item["id"])
 assert item["status"] == "Done"
+
+# a backup address takes over when the first one is gone
+import extras
+base = f"http://127.0.0.1:{web.server_port}"
+app.file_worker("m", base + "/gone.bin", "", os.path.join(box, "mirror"), mirrors=(base + "/flaky.bin",))
+assert open(os.path.join(box, "mirror", "flaky.bin"), "rb").read() == b"y" * 5000
+# copied links, site rules, watched folder, feeds, numbers, a renewed address
+assert extras.clipboard_link(" https://youtu.be/abc ", app.is_file, app.torrent.is_torrent)
+assert extras.clipboard_link("https://x.org/a.zip", app.is_file, app.torrent.is_torrent)
+assert not extras.clipboard_link("https://x.org/page", app.is_file, app.torrent.is_torrent)
+assert not extras.clipboard_link("see https://x.org/a.zip", app.is_file, app.torrent.is_torrent)
+rules = "example.com | D:/x | 50\nother.org||"
+assert extras.site_rule(rules, "https://dl.example.com/a") == ("D:/x", 50)
+assert extras.site_rule(rules, "https://notexample.com/a") == ("", 0)
+feed = lambda *names: ("<rss><channel>" + "".join(
+    f'<item><title>{n}</title><enclosure url="http://h/{n}.torrent"/></item>' for n in names)
+    + "</channel></rss>").encode()
+store = os.path.join(box, "feeds.json")
+assert extras.new_from_feeds("http://h/rss linux", store, lambda url: feed("linux-1")) == []
+assert extras.new_from_feeds("http://h/rss linux", store, lambda url: feed("linux-1", "linux-2", "other")) \
+    == ["http://h/linux-2.torrent"]
+assert extras.new_from_feeds("http://h/rss linux", store, lambda url: feed("linux-1", "linux-2", "other")) == []
+assert extras.feed_links(b'<rss><channel><item><link>magnet:?xt=urn:btih:abc</link></item></channel></rss>')
+extras.count(store + "n", "Video", 10)
+extras.count(store + "n", "Video", 5)
+assert list(extras.totals(store + "n").values()) == [{"Video": [2, 15]}]
+open(os.path.join(box, "r.bin.sistate"), "w").write('{"url": "old", "size": 1, "todo": []}')
+assert extras.renew([box], "r.bin", "old", "new") and '"new"' in open(os.path.join(box, "r.bin.sistate")).read()
 web.shutdown()
 print("fixes ok")

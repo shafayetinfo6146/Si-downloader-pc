@@ -221,6 +221,35 @@ for path in left:
     open(path, "w").write("x")
 ui.delete_download(box, {"name": "half.bin", "path": "", "kind": "file"})
 assert not any(os.path.exists(path) for path in left)
+# a new address for an expired one, numbers, and the new options
+gone = main.downloads.add("http://127.0.0.1:9/old/film.zip?key=1", "file", True)
+main.table.clearSelection()
+main.refresh()
+for n in range(main.table.topLevelItemCount()):
+    if main.table.topLevelItem(n).data(0, ui.KEY) == gone["id"]:
+        main.table.setCurrentItem(main.table.topLevelItem(n))
+ui.webbrowser.open = lambda page: None
+assert main.new_link()
+assert not main.renewed("http://127.0.0.1:9/other.zip", "", "other.zip", "")
+assert main.renewed("http://127.0.0.1:9/new/film.zip?key=2", "", "film.zip", "")
+assert gone["url"].endswith("key=2")
+main.downloads.stop(gone["id"])
+assert "Nothing" in main.statistics() or ":" in main.statistics()
+options = ui.OptionsDialog(main)
+options.texts["sites"].setPlainText("example.com | | 50")
+options.checks["in_order"].setChecked(True)
+assert options.apply() and core.torrent.IN_ORDER[0] and main.settings["sites"]
+watched = os.path.join(box, "watch")
+os.makedirs(watched)
+dropped = os.path.join(watched, "x.torrent")
+open(dropped, "w").write("x")
+os.utime(dropped, (time.time() - 60,) * 2)
+main.settings["watch"] = watched
+before = len(main.downloads.items)
+main.watch_sources()
+assert len(main.downloads.items) == before + 1 and not os.path.exists(dropped)
+main.downloads.remove(main.downloads.items[-1]["id"])
+main.settings["watch"] = ""
 # right-to-left
 main.settings["language"] = "ar"
 main.save_settings()

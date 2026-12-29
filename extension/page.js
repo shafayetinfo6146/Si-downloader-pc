@@ -237,7 +237,20 @@
     scrollTo(0, start);
     return [...found].map(([url, title]) => ({url, title}));
   }
+  // documents, programs, archives and the large pictures of the page
+  const wanted = /\.(zip|rar|7z|tar|gz|iso|exe|msi|apk|pdf|docx?|xlsx?|pptx?|epub|mp3|m4a|flac|mp4|mkv|webm|jpe?g|png|gif|webp)$/i;
+  function files() {
+    const found = new Map();
+    const add = (url, title) => {
+      if (/^https?:/.test(url) && found.size < 500 && !found.has(url))
+        found.set(url, (title || "").trim().slice(0, 80) || decodeURIComponent(url.split(/[?#]/)[0].split("/").pop()));
+    };
+    document.querySelectorAll("a[href]").forEach(a => { if (wanted.test(a.href.split(/[?#]/)[0])) add(a.href, a.textContent); });
+    document.querySelectorAll("img").forEach(i => { if (i.naturalWidth >= 300 && i.naturalHeight >= 200) add(i.currentSrc || i.src, i.alt); });
+    return [...found].map(([url, title]) => ({url, title}));
+  }
   chrome.runtime.onMessage.addListener((m, s, reply) => {
+    if (m === "files") { reply(files()); return; }
     if (m !== "scan") return;
     scan().then(reply);
     return true;

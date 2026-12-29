@@ -68,5 +68,11 @@
  },
  "openVideo": {
   "message": "Open the video first"
+ },
+ "files": {
+  "message": "Files and pictures on page"
+ },
+ "noFiles": {
+  "message": "No files found on this page"
  }
 }

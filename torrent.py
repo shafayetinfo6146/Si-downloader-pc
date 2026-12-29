@@ -3,6 +3,7 @@ import os, threading, time
 import engine
 
 _lock, _session = threading.Lock(), None
+IN_ORDER = [False]  # pieces from the start, so a video can be watched while it arrives
 
 
 def lib():
@@ -84,6 +85,8 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
     params.save_path = folder
     params.flags &= ~(lt.torrent_flags.auto_managed | lt.torrent_flags.paused)
     handle = ses.add_torrent(params)
+    if IN_ORDER[0]:
+        handle.set_flags(lt.torrent_flags.sequential_download)
 
     def report():
         if detail and watched():

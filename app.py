@@ -354,7 +354,7 @@ def plain_file(url, referer):
         return False
 
 
-def file_worker(key, url, referer, target, at=None, filename="", page="", cookie=""):
+def file_worker(key, url, referer, target, at=None, filename="", page="", cookie="", mirrors=()):
     def progress(got, size, rate):
         pct = f"{got * 100 / size:.0f}%" if size else f"{got / 1048576:.1f} MB"
         jobs.put(("meta", key, size, (size - got) / rate if size and rate else None))
@@ -372,18 +372,24 @@ def file_worker(key, url, referer, target, at=None, filename="", page="", cookie
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
                 running.add(key)
-                attempt = 0
+                attempt, sources = 0, [url, *mirrors]
                 while True:
                     try:
-                        path = engine.download(url, target, progress, lambda: key in cancelled,
+                        path = engine.download(sources[0], target, progress, lambda: key in cancelled,
                                                lambda: cap(key), referer,
                                                lambda rows: tell(key, {"connections": rows}), filename,
                                                lambda name: jobs.put(("name", key, name)), cookie,
                                                lambda name: sorted_folder(target, name))
                         break
                     except Exception as e:
-                        if attempt >= RETRIES or not engine.transient(e):
+                        if isinstance(e, engine.Cancelled):
                             raise
+                        if attempt >= RETRIES or not engine.transient(e):
+                            if len(sources) == 1:
+                                raise
+                            sources.pop(0)  # the next backup address
+                            attempt, cookie = 0, ""  # a login belongs to the first site only
+                            continue
                         attempt += 1
                         pause_before_retry(key, attempt)
                         if key in cancelled:
