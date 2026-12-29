@@ -110,6 +110,11 @@ import extras
 base = f"http://127.0.0.1:{web.server_port}"
 app.file_worker("m", base + "/gone.bin", "", os.path.join(box, "mirror"), mirrors=(base + "/flaky.bin",))
 assert open(os.path.join(box, "mirror", "flaky.bin"), "rb").read() == b"y" * 5000
+# a kind of file nobody listed, added as if it were a video page
+files["/thing.xyz"] = b"z" * 5000
+app.worker("u", base + "/thing.xyz", "Best", False, os.path.join(box, "any"))
+assert open(os.path.join(box, "any", "thing.xyz"), "rb").read() == b"z" * 5000
+assert app.is_file(base + "/app.ipa") and app.is_file(base + "/x.dmg?t=1")
 # copied links, site rules, watched folder, feeds, numbers, a renewed address
 assert extras.clipboard_link(" https://youtu.be/abc ", app.is_file, app.torrent.is_torrent)
 assert extras.clipboard_link("https://x.org/a.zip", app.is_file, app.torrent.is_torrent)

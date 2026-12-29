@@ -1,7 +1,7 @@
 import datetime, hashlib, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-import engine, manager, paths, torrent, updates, vault
+import engine, extras, manager, paths, torrent, updates, vault
 yt_dlp = updates.load_engine()  # the newest video engine we have
 vault.DIR = paths.VAULT
 
@@ -25,7 +25,10 @@ RETRIES, RETRY_WAIT = 3, 5
 # parts of a link that change every time although the file is the same
 SIGNATURE = re.compile(r"(token|sig|signature|expires?|exp|e|st|t|hash|hmac|auth|key|policy|hdnts|hdnea|x-amz-.*|x-goog-.*|key-pair-id|_)$", re.I)
 watching = set()  # ids of downloads whose progress window is open
-FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
+FILE_LINK = re.compile(r"\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|dmg|pkg|exe|msi|msu|cab|apk|apks|xapk|aab|ipa|"
+                       r"deb|rpm|appimage|jar|bin|pdf|docx?|xlsx?|pptx?|odt|ods|odp|epub|mobi|txt|csv|srt|ttf|otf|psd|"
+                       r"mp4|mkv|webm|avi|mov|flv|wmv|m4v|3gp|mp3|m4a|flac|wav|aac|ogg|opus|wma|"
+                       r"jpe?g|png|gif|webp|bmp|svg|heic)($|\?)", re.I)
 STREAM = re.compile(r"\.(m3u8|mpd)($|\?|#)", re.I)
 MEDIA = re.compile(r"\.(mp4|webm|mkv|mov|m4v|ogv)$", re.I)
 RETRY = re.compile(r"timed out|Connection (reset|refused|aborted)|Temporary failure|HTTP Error (408|429|50\d)|Remote end closed", re.I)
@@ -264,6 +267,10 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
             live["params"]["ratelimit"] = cap(key) or None
     while at and time.time() < at and key not in cancelled:
         time.sleep(1)
+    # a link to a file of any kind, whatever its extension, is not a page to search for a video
+    if not (cookies or referer or playlist or quality == "MP3" or STREAM.search(url)
+            or extras.VIDEO_PAGE.match(url)) and plain_file(url, referer, streams_too=False):
+        return file_worker(key, url, referer, target, None, filename)
     direct = False
     with slots:
         jar = None
@@ -346,10 +353,10 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
         file_worker(key, url, referer, target, None, filename)
 
 
-def plain_file(url, referer):
+def plain_file(url, referer, streams_too=True):
     try:
-        engine.probe(url, referer)
-        return True
+        name = engine.probe(url, referer)[0]
+        return streams_too or not STREAM.search(name)  # a stream list is for the video engine
     except Exception:
         return False
 
