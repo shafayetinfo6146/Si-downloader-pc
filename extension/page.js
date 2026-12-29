@@ -1,86 +1,198 @@
-// Download button that sits on the video itself; drag it to move it
+// A "Download this video" button on every video, on every site and inside embedded players
 (() => {
-  let box, menu, main, lang, video, offset = {x: 8, y: 8}, dragged = false;
-  try { offset = JSON.parse(localStorage.getItem("si-offset")) || offset; } catch {}
-  const style = "background:#6d28d9;color:#fff;border:0;border-radius:6px;padding:7px 12px;font:bold 13px sans-serif;cursor:pointer";
+  // Sites where the address to send is the video's own page, not the media file.
+  // Each turns a link into that page's address, or nothing when the link is something else.
+  const SITES = {
+    "youtube.com": u => {
+      const v = u.pathname === "/watch" && u.searchParams.get("v");
+      const m = u.pathname.match(/^\/(shorts|embed|live)\/([\w-]{11})/);
+      if (m && m[1] === "shorts") return "https://www.youtube.com/shorts/" + m[2];
+      return v || m ? "https://www.youtube.com/watch?v=" + (v || m[2]) : null;
+    },
+    "youtube-nocookie.com": u => SITES["youtube.com"](u),
+    "facebook.com": u => {
+      const m = u.pathname.match(/\/(?:videos\/(?:[^/]+\/)?|reel\/)(\d+)/);
+      const v = /^\/watch\/?$/.test(u.pathname) && u.searchParams.get("v");
+      if (m) return u.origin + (u.pathname.includes("/reel/") ? "/reel/" : "/watch/?v=") + m[1];
+      return v ? u.origin + "/watch/?v=" + v : null;
+    },
+    "instagram.com": u => {
+      const m = u.pathname.match(/^\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)/);
+      return m && m[2] !== "audio" ? `${u.origin}/${m[1] === "reels" ? "reel" : m[1]}/${m[2]}/` : null;
+    },
+    "x.com": u => {
+      const m = u.pathname.match(/^\/(\w+)\/status\/(\d+)/);
+      return m ? `${u.origin}/${m[1]}/status/${m[2]}` : null;
+    },
+    "twitter.com": u => SITES["x.com"](u),
+    "tiktok.com": u => {
+      const m = u.pathname.match(/^\/@[^/]+\/video\/\d+/);
+      return m ? u.origin + m[0] : null;
+    }
+  };
+  const site = Object.keys(SITES).find(h => location.hostname === h || location.hostname.endsWith("." + h));
+  const own = raw => {
+    try { return SITES[site](new URL(raw, location.href)); } catch { return null; }
+  };
+
+  const text = (name) => chrome.i18n.getMessage(name);
+  const style = "all:initial;background:#6d28d9;color:#fff;border-radius:6px;padding:7px 12px;font:bold 13px sans-serif;cursor:pointer;box-shadow:0 2px 8px #0008;text-align:center";
+  let host, main, menu, lang, row, video, offset = {x: 8, y: 8}, dragged = false, mouse = {x: -1, y: -1};
+  const closed = new WeakSet();  // videos whose button was dismissed
+  try { offset = JSON.parse(localStorage.getItem("si-offset2")) || offset; } catch {}
+
+  const box = v => v.getBoundingClientRect();
+  const usable = v => {
+    const r = box(v);
+    return !closed.has(v) && r.width >= 200 && r.height >= 120 && r.bottom > 40 && r.top < innerHeight - 20 &&
+      r.right > 0 && r.left < innerWidth && getComputedStyle(v).visibility !== "hidden";
+  };
+  const area = v => box(v).width * box(v).height;
+  const under = v => { const r = box(v); return mouse.x >= r.left && mouse.x <= r.right && mouse.y >= r.top && mouse.y <= r.bottom; };
+
+  // the page that belongs to this very video; never a neighbour's and never an earlier page's
+  function permalink(v) {
+    const page = own(location.href);
+    if (page && site.startsWith("youtube") && v.closest("#movie_player, #shorts-player")) return page;
+    for (let e = v; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      const links = [...e.querySelectorAll("a[href]")];
+      if (e.matches("a[href]")) links.push(e);
+      const found = new Set(links.map(a => own(a.href)).filter(Boolean));
+      if (found.size === 1) return [...found][0];
+      if (found.size > 1) break;
+    }
+    const biggest = [...document.querySelectorAll("video")].every(o => o === v || area(o) <= area(v));
+    return page && biggest ? page : null;
+  }
+
+  // a plain media file we can fetch directly, or "" for streams
+  function direct(v) {
+    const src = v.currentSrc || v.src || "";
+    return /^https?:/.test(src) && !/\.(m3u8|mpd)(\?|#|$)/i.test(src) ? src : "";
+  }
+
+  function say(message) {
+    main.textContent = message;
+    setTimeout(() => main.textContent = "⬇ " + text("button"), 3000);
+  }
+
+  function send(body) {
+    menu.style.display = "none";
+    try {
+      chrome.runtime.sendMessage({...body, lang: lang.value}, ok => say(ok ? "✓ " + text("added") : text("openShort")));
+    } catch { say(text("reload")); }  // the extension was updated while this page stayed open
+  }
+
+  function choose(quality) {
+    if (site) {
+      const url = permalink(video);
+      return url ? send({url, quality}) : (menu.style.display = "none", say(text("openVideo")));
+    }
+    const src = direct(video);
+    if (src && quality !== "MP3") return send({url: src, file: true, quality: "Best", video: true});
+    send(src ? {url: src, quality} : {url: location.href, quality, stream: true});
+  }
+
+  function fill() {
+    const choices = !site && direct(video) ? ["Download", "MP3"] : ["Best", "1080", "720", "480", "360", "240", "144", "MP3"];
+    if (menu.dataset.kind === choices.join()) return;
+    menu.dataset.kind = choices.join();
+    menu.textContent = "";
+    if (choices.length > 2) menu.append(lang);
+    for (const q of choices) {
+      const b = document.createElement("button");
+      b.textContent = q === "Download" ? text("download") : q;
+      b.style.cssText = style;
+      b.onclick = () => choose(q);
+      menu.append(b);
+    }
+  }
 
   function build() {
-    box = document.createElement("div");
-    box.id = "si-box";
-    box.style.cssText = "position:fixed;z-index:2147483647;display:none";
+    host = document.createElement("div");
+    host.id = "si-box";
+    host.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none";
+    const root = host.attachShadow({mode: "open"});  // the site's styles cannot reach inside
+    row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:2px;justify-content:flex-end";
     main = document.createElement("button");
-    main.textContent = "⬇ SI Download";
+    main.textContent = "⬇ " + text("button");
     main.style.cssText = style;
+    const x = document.createElement("button");
+    x.textContent = "✕";
+    x.title = text("hide");
+    x.setAttribute("aria-label", text("hide"));
+    x.style.cssText = style;
+    x.onclick = () => { closed.add(video); menu.style.display = "none"; find(); };
+    row.append(main, x);
     menu = document.createElement("div");
     menu.style.cssText = "display:none;flex-direction:column;gap:2px;margin-top:3px;background:#1e1e2e;padding:4px;border-radius:6px";
     lang = document.createElement("select");
-    ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"].forEach(v => lang.add(new Option(v || chrome.i18n.getMessage("audio"), v)));
-    menu.append(lang);
-    ["Best", "1080", "720", "480", "360", "240", "144", "MP3"].forEach(q => {
-      const b = document.createElement("button");
-      b.textContent = q;
-      b.style.cssText = style;
-      b.onclick = () => {
-        menu.style.display = "none";
-        chrome.runtime.sendMessage({url: location.href, quality: q, lang: lang.value}, ok => {
-          main.textContent = ok ? "✓ " + chrome.i18n.getMessage("added") : chrome.i18n.getMessage("openShort");
-          setTimeout(() => main.textContent = "⬇ SI Download", 2500);
-        });
-      };
-      menu.append(b);
-    });
+    ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"].forEach(v => lang.add(new Option(v || text("audio"), v)));
+    root.append(row, menu);
     main.onclick = () => {
-      if (!dragged) menu.style.display = menu.style.display === "none" ? "flex" : "none";
+      if (dragged) return;
+      fill();
+      menu.style.display = menu.style.display === "none" ? "flex" : "none";
+      place();
     };
     main.onpointerdown = e => {
-      const start = {x: e.clientX - offset.x, y: e.clientY - offset.y}, from = {x: e.clientX, y: e.clientY};
+      const from = {x: e.clientX, y: e.clientY}, was = {...offset};
       dragged = false;
       main.setPointerCapture(e.pointerId);
       main.onpointermove = m => {
         if (Math.abs(m.clientX - from.x) + Math.abs(m.clientY - from.y) < 5) return;
         dragged = true;
-        offset = {x: m.clientX - start.x, y: m.clientY - start.y};
+        offset = {x: was.x - (m.clientX - from.x), y: was.y + (m.clientY - from.y)};
         place();
       };
       main.onpointerup = () => {
         main.onpointermove = null;
-        try { localStorage.setItem("si-offset", JSON.stringify(offset)); } catch {}
+        try { localStorage.setItem("si-offset2", JSON.stringify(offset)); } catch {}
       };
     };
     // the site's player must not react to clicks on our button
-    ["click", "dblclick", "mousedown", "mouseup", "keydown", "pointerdown"].forEach(n =>
-      box.addEventListener(n, e => e.stopPropagation()));
-    box.append(main, menu);
+    ["click", "dblclick", "mousedown", "mouseup", "keydown", "pointerdown", "pointerup", "touchstart", "touchend"].forEach(n =>
+      host.addEventListener(n, e => e.stopPropagation()));
   }
 
-  function place() {
-    if (!video) return;
-    const r = video.getBoundingClientRect();
-    if (!video.isConnected || r.width <= 250 || r.bottom < 40 || r.top > innerHeight) { box.style.display = "none"; return; }
-    box.style.display = "block";
-    const clamp = (v, max) => Math.max(0, Math.min(v, max));
-    box.style.left = clamp(r.left + offset.x, innerWidth - 140) + "px";
-    box.style.top = clamp(r.top + offset.y, innerHeight - 40) + "px";
+  function place() {  // the video's top right corner
+    if (!video || !host) return;
+    if (!video.isConnected || !usable(video)) { host.style.display = "none"; return; }
+    host.style.display = "block";
+    const r = box(video), clamp = (v, max) => Math.max(0, Math.min(v, max));
+    host.style.left = clamp(r.right - host.offsetWidth - offset.x, innerWidth - host.offsetWidth) + "px";
+    host.style.top = clamp(r.top + offset.y, innerHeight - 40) + "px";
   }
 
   function find() {
-    const area = v => { const r = v.getBoundingClientRect(); return r.bottom > 40 && r.top < innerHeight && r.width > 250 ? r.width * r.height : 0; };
-    video = [...document.querySelectorAll("video")].filter(area).sort((a, b) => area(b) - area(a))[0];
-    if (!video) { if (box) box.style.display = "none"; return; }
-    if (!box) build();
+    if (host && menu.style.display !== "none" && video.isConnected && usable(video)) return place();
+    const all = [...document.querySelectorAll("video")].filter(usable);
+    const next = all.find(under) || all.filter(v => !v.paused).sort((a, b) => area(b) - area(a))[0]
+      || all.sort((a, b) => area(b) - area(a))[0];
+    if (!next) { if (host) host.style.display = "none"; return; }
+    if (!host) build();
+    if (next !== video) menu.style.display = "none";
+    video = next;
     const full = document.fullscreenElement;
     const home = full && full.tagName !== "VIDEO" ? full : document.documentElement;
-    if (box.parentNode !== home) home.append(box);
+    if (host.parentNode !== home) home.append(host);
     place();
   }
+
+  let waiting = 0;
+  const soon = () => { if (!waiting) waiting = setTimeout(() => { waiting = 0; find(); }, 120); };
   setInterval(find, 1000);
-  addEventListener("scroll", () => box && place(), true);
-  addEventListener("resize", () => box && place());
+  addEventListener("mousemove", e => { mouse = {x: e.clientX, y: e.clientY}; soon(); }, true);
+  addEventListener("play", soon, true);
+  addEventListener("scroll", () => { place(); soon(); }, true);
+  addEventListener("resize", place);
   document.addEventListener("fullscreenchange", find);
 })();
 
 // "All videos on this page": only what is on the page right now, nothing remembered from earlier pages
 (() => {
+  if (window !== top) return;  // one answer per tab
   const sites = {
     "youtube.com": /\/(watch\?(.*&)?v=|shorts\/)[\w-]{11}/,
     "facebook.com": /\/(videos\/|reel\/|watch\/?\?(.*&)?v=)/,

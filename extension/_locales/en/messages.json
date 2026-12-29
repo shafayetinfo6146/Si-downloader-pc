@@ -56,5 +56,17 @@
  },
  "menu": {
   "message": "Download with SI Downloader"
+ },
+ "button": {
+  "message": "Download this video"
+ },
+ "download": {
+  "message": "Download"
+ },
+ "hide": {
+  "message": "Hide this button"
+ },
+ "openVideo": {
+  "message": "Open the video first"
  }
 }

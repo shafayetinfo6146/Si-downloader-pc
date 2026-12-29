@@ -565,10 +565,11 @@ class MainWindow(QMainWindow):
                                                     not (item["queued"] or item.get("silent")))
         elif item["kind"] == "file":
             work, args = self.core.file_worker, (key, item["url"], item["referer"], folder, None,
-                                                 item.get("filename", ""))
+                                                 item.get("filename", ""), item.get("page", ""))
         else:
             work, args = self.core.worker, (key, item["url"], item["quality"], item["playlist"],
-                                            folder, item["lang"], cookies, None, item.get("filename", ""))
+                                            folder, item["lang"], cookies, None, item.get("filename", ""),
+                                            item["referer"])
         threading.Thread(target=work, args=args, daemon=True).start()
 
     # ---- building the window
@@ -666,6 +667,7 @@ class MainWindow(QMainWindow):
         self.table.header().setSectionResizeMode(0, QHeaderView.Stretch)  # the name takes the room left
         self.table.header().setMinimumSectionSize(30)
         self.table.setItemDelegateForColumn(3, StatusBar(self.table))
+        self.table.itemSelectionChanged.connect(self.enable_actions)
         self.table.itemActivated.connect(lambda *a: self.activate())
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.context_menu)
@@ -797,6 +799,11 @@ class MainWindow(QMainWindow):
     def selected(self):
         return [row.data(0, KEY) for row in self.table.selectedItems()]
 
+    def enable_actions(self):
+        chosen = bool(self.table.selectedItems())
+        for name in ("resume", "stop", "delete", "open", "progress", "properties", "lock"):
+            self.acts[name].setEnabled(chosen)
+
     def refresh(self):
         view, wanted = self.current_view(), self.search.text().strip().lower()
         order = [q["name"] for q in self.settings["queues"]]
@@ -820,14 +827,17 @@ class MainWindow(QMainWindow):
                 row.setIcon(0, icons.icon("torrent" if item["kind"] == "torrent" else kind))
             mark = "" if not item["queued"] else "●" if len(order) == 1 or manager.queue_of(item) not in order \
                 else str(order.index(manager.queue_of(item)) + 1)
-            values = (item["name"] or hidden(item["url"]), mark, size_text(item["size"]), status_text(item),
+            found = re.match(r"\s*(\d+)%", item["progress"] or "")
+            percent = int(found.group(1)) if found and item["status"] == "Downloading" else None
+            state = status_text(item)
+            if percent is not None:
+                state = re.sub(r"\s+[\d.]+ MB/s$", "", state)
+            values = (item["name"] or hidden(item["url"]), mark, size_text(item["size"]), state,
                       item["eta"], item["rate"], item["added"])
             for column, value in enumerate(values):
                 if row.text(column) != value:
                     row.setText(column, value)
             row.setData(2, Qt.UserRole + 2, item["size"])
-            found = re.match(r"\s*(\d+)%", item["progress"] or "")
-            percent = int(found.group(1)) if found and item["status"] == "Downloading" else None
             if row.data(3, PERCENT) != percent:
                 row.setData(3, PERCENT, percent)
             row.setToolTip(0, values[0])
@@ -838,6 +848,7 @@ class MainWindow(QMainWindow):
                 row.setSelected(chosen)
         running = "   " + tr("Queue running") + ": " + ", ".join(tr(n) for n in self.downloads.on) \
             if self.downloads.on else ""
+        self.enable_actions()
         text = tr("{n} downloads").format(n=len(shown)) + running
         if self.status.text() != text:
             self.status.setText(text)
@@ -1193,13 +1204,14 @@ class MainWindow(QMainWindow):
         downloads = self.downloads
         kind = job[0]
         if kind == "add":
-            url, quality, playlist, lang, cookies = (*job[1:], None, None)[:5]
+            url, quality, playlist, lang, cookies, extra = (*job[1:], None, None, None)[:6]
             self.popup_progress(downloads.add(url, "video", cookies=cookies, quality=quality,
-                                              playlist=playlist, lang=lang or ""))
+                                              playlist=playlist, lang=lang or "", **(extra or {})))
         elif kind == "addtorrent":
             self.popup_progress(downloads.add(job[1], "torrent"))
         elif kind == "addfile":
-            self.popup_progress(downloads.add(job[1], "file", referer=job[2]))
+            url, referer, name, page = (*job[1:], "", "")[:4]
+            self.popup_progress(downloads.add(url, "file", referer=referer, filename=name, page=page))
         elif kind == "api":
             try:
                 job[2].append(self.api(job[1]))

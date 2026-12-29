@@ -1,5 +1,6 @@
-import datetime, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
+import datetime, hashlib, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 import yt_dlp
 import engine, paths, torrent, vault
 vault.DIR = paths.VAULT
@@ -19,6 +20,8 @@ limits = {}  # download id -> its own bytes per second
 seeding = [0]  # minutes to keep sharing a finished torrent
 watching = set()  # ids of downloads whose progress window is open
 FILE_LINK = re.compile(r"\.(zip|rar|7z|exe|msi|iso|apk|pdf|docx?|xlsx?|pptx?|mp4|mkv|webm|mp3|m4a|jpe?g|png|gz)($|\?)", re.I)
+STREAM = re.compile(r"\.(m3u8|mpd)($|\?|#)", re.I)
+MEDIA = re.compile(r"\.(mp4|webm|mkv|mov|m4v|ogv)$", re.I)
 jobs, slots, cancelled = queue.Queue(), threading.Semaphore(8), set()
 folder = paths.DOWNLOADS
 
@@ -128,6 +131,11 @@ def cookie_file(cookies):
     return path
 
 
+def place_key(url, page):
+    """The same stream or media file on the same page, even when its signature changes."""
+    return f"at {page.split('#')[0]} {urlsplit(url).path}"
+
+
 def video_key(info, audio):
     site, vid = info.get("extractor_key") or info.get("ie_key") or "", str(info.get("id") or "")
     if site in ("", "Generic"):  # generic ids repeat across sites, so use the link
@@ -141,9 +149,9 @@ def still_there(path, target):
                            paths.PORTABLE and os.path.exists(os.path.join(target, os.path.basename(path))))
 
 
-def on_disk(info, audio, target):
+def on_disk(info, audio, target, key=""):
     """True when this video's finished file is still on the computer."""
-    path = load_history().get(video_key(info, audio))
+    path = load_history().get(key or video_key(info, audio))
     if still_there(path, target):
         return True
     site, vid = info.get("extractor_key") or info.get("ie_key") or "", info.get("id")
@@ -180,7 +188,7 @@ def options(quality, playlist, target, hook, lang="", filename=""):
     return o
 
 
-def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, filename=""):
+def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, filename="", referer=""):
     streams = {}  # video and sound arrive as separate files
     live = {}  # the running yt-dlp's settings, so a new limit applies at once
 
@@ -211,10 +219,10 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
             def skip_duplicates(info, incomplete=False):
                 if incomplete:  # playlist entry not fully read yet
                     return None
-                k = video_key(info, audio)
+                k = place_key(url, referer) + (" audio" if audio else "") if referer else video_key(info, audio)
                 with lock:
                     busy = k in active and k not in claimed
-                if busy or on_disk(info, audio, target):
+                if busy or on_disk(info, audio, target, k):
                     skipped.append(k)
                     return "duplicate"
                 with lock:
@@ -232,6 +240,8 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
             if cap(key):
                 o["ratelimit"] = cap(key)
             o["match_filter"], o["post_hooks"] = skip_duplicates, [finished]
+            if referer:
+                o["http_headers"] = {"Referer": referer}
             if cookies:
                 o["cookiefile"] = jar = cookie_file(cookies)
             try:
@@ -257,7 +267,7 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
                 os.remove(jar)
 
 
-def file_worker(key, url, referer, target, at=None, filename=""):
+def file_worker(key, url, referer, target, at=None, filename="", page=""):
     def progress(got, size, rate):
         pct = f"{got * 100 / size:.0f}%" if size else f"{got / 1048576:.1f} MB"
         jobs.put(("meta", key, size, (size - got) / rate if size and rate else None))
@@ -271,6 +281,9 @@ def file_worker(key, url, referer, target, at=None, filename=""):
             active.add(k)
         try:
             old = load_history().get(k)
+            here = place_key(url, page) if page and MEDIA.search(urlsplit(url).path) else ""
+            if here and not still_there(old, target):
+                old = load_history().get(here)
             if busy or still_there(old, target):
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
@@ -279,6 +292,8 @@ def file_worker(key, url, referer, target, at=None, filename=""):
                                        lambda rows: tell(key, {"connections": rows}), filename,
                                        lambda name: jobs.put(("name", key, name)))
                 remember(k, path)
+                if here:
+                    remember(here, path)
                 jobs.put(("file", key, path))
                 jobs.put(("update", key, os.path.basename(path), "Done"))
                 return
@@ -410,10 +425,17 @@ class Handler(BaseHTTPRequestHandler):
                     # refuse unless we can really fetch it, so the browser keeps its own download
                     referer = str(data.get("referer", ""))
                     engine.probe(url, referer)
-                    jobs.put(("addfile", url, referer))
+                    jobs.put(("addfile", url, referer, str(data.get("name", ""))[:150],
+                              str(data.get("page", ""))))
                 elif ok:
+                    extra = {}
+                    page, name = str(data.get("page", "")), str(data.get("name", ""))[:80]
+                    if page.startswith(("http://", "https://")) and STREAM.search(url):
+                        # a stream the browser saw on that page: named after it, and still unique
+                        mark = hashlib.sha1(urlsplit(url).path.encode()).hexdigest()[:6]
+                        extra = {"referer": page, "filename": f"{name or 'video'} [{mark}]"}
                     jobs.put(("add", url, q, bool(data.get("playlist")), lang,
-                              data.get("cookies") or None))
+                              data.get("cookies") or None, extra))
             except Exception:
                 ok = False
         self.send_response(200 if ok else 403)

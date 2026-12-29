@@ -1,9 +1,23 @@
-<!doctype html><meta charset="utf-8"><body style="width:320px;font:14px sans-serif">
-<select id="q"><option>Best<option selected>1080<option>720<option>480<option>360<option>240<option>144<option>MP3</select>
-<select id="l"><option value="" data-t="audio">Audio<option>bn<option>en<option>hi<option>ur<option>ar<option>es<option>fr<option>ja<option>ko</select>
-<label><input type="checkbox" id="p"> <span data-t="playlist">Playlist</span></label>
-<label><input type="checkbox" id="c"> <span data-t="login">Use my login</span></label>
-<p><button id="go" data-t="page">Download this page</button> <button id="all" data-t="all">All videos on page</button></p>
+<!doctype html><meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; }
+  body { width: 320px; font: 14px system-ui, sans-serif; margin: 12px; }
+  h1 { font-size: 15px; margin: 0 0 10px; color: #7c3aed; }
+  .row { display: flex; gap: 8px; margin: 8px 0; align-items: center; }
+  select, button { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid #8886; }
+  select { flex: 1; }
+  button { cursor: pointer; flex: 1; }
+  button.main { background: #6d28d9; border-color: #6d28d9; color: #fff; font-weight: bold; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 1px; }
+  input { accent-color: #6d28d9; }
+  #list { max-height: 300px; overflow: auto; }
+</style>
+<h1>SI Downloader</h1>
+<div class="row"><select id="q" aria-label="Quality"><option>Best<option selected>1080<option>720<option>480<option>360<option>240<option>144<option>MP3</select>
+<select id="l" aria-label="Audio"><option value="" data-t="audio">Audio<option>bn<option>en<option>hi<option>ur<option>ar<option>es<option>fr<option>ja<option>ko</select></div>
+<div class="row"><label><input type="checkbox" id="p"> <span data-t="playlist">Playlist</span></label>
+<label><input type="checkbox" id="c"> <span data-t="login">Use my login</span></label></div>
+<div class="row"><button id="go" class="main" data-t="page">Download this page</button> <button id="all" data-t="all">All videos on page</button></div>
 <label><input type="checkbox" id="k"> <span data-t="catch">Catch browser downloads</span></label>
-<p id="out"></p><div id="list" style="max-height:300px;overflow:auto"></div>
-<p><button id="pick" data-t="selected" hidden>Download selected</button></p><script src="popup.js"></script>
+<p id="out" role="status"></p><div id="list"></div>
+<div class="row"><button id="pick" class="main" data-t="selected" hidden>Download selected</button></div><script src="popup.js"></script>

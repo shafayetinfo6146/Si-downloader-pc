@@ -68,7 +68,22 @@ try:
     subprocess.run([os.path.join(root, "ffmpeg.exe"), "-y", "-v", "error", "-f", "lavfi", "-i",
                     "testsrc=duration=3:size=640x360", "-pix_fmt", "yuv420p", "site/clip.mp4"], check=True)
     open("site/index.html", "w").write('<title>sitest</title><video src="clip.mp4" width="640" controls></video>')
-    handler = functools.partial(SimpleHTTPRequestHandler, directory="site")
+    class Site(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/get?id=5":  # a download whose address says nothing about the file
+                return super().do_GET()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="big.iso"')
+            self.send_header("Content-Length", str(8 * 1048576))
+            self.end_headers()
+            try:
+                for _ in range(128):
+                    self.wfile.write(bytes(65536))
+                    time.sleep(0.1)
+            except OSError:
+                pass
+    handler = functools.partial(Site, directory="site")
     web = ThreadingHTTPServer(("127.0.0.1", 8000), handler)
     threading.Thread(target=web.serve_forever, daemon=True).start()
     ext = os.path.join(os.path.expanduser("~"), "SI Downloader Extension")
@@ -77,11 +92,12 @@ try:
             args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}"])
         page = ctx.new_page()
         page.goto("http://127.0.0.1:8000/")
-        button = page.get_by_text("SI Download")
+        button = page.get_by_text("Download this video")
         button.wait_for(timeout=30000)
         check("ব্রাউজারে এক্সটেনশনের বোতাম এসেছে", True)
+        page.locator("video").hover()
         button.click()
-        page.get_by_role("button", name="Best").click()
+        page.get_by_role("button", name="Download", exact=True).click()
         page.get_by_text("Added").wait_for(timeout=10000)
         check("বোতাম থেকে অ্যাপে লিংক গেছে", True)
         page.screenshot(path="out/browser.png")
@@ -89,6 +105,12 @@ try:
         check("ভিডিও নেমেছে", wait(lambda: glob.glob(target), 90))
         history = os.path.join(os.environ["APPDATA"], "SI Downloader", "history.json")
         check("ডাউনলোডের হিসাব রাখা হয়েছে", wait(lambda: os.path.exists(history), 30))
+        # let the browser handle downloads its own way, as it does for a person
+        ctx.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "default"})
+        open("site/dl.html", "w").write('<a href="/get?id=5">get</a>')
+        page.goto("http://127.0.0.1:8000/dl.html")
+        page.get_by_text("get").click()
+        check("ব্রাউজারের ISO ডাউনলোড অ্যাপ নিজে থেকে ধরে", wait(lambda: b"big.iso" in listed(), 30))
         ctx.close()
     check("টরেন্ট লাইব্রেরি ইনস্টল করা অ্যাপে চালু হয়",
           subprocess.run([os.path.join(root, "SIDownloader.exe"), "--check-torrent"], timeout=60).returncode == 0)

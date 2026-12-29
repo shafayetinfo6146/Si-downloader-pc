@@ -56,5 +56,17 @@
  },
  "menu": {
   "message": "SI Downloader দিয়ে নামান"
+ },
+ "button": {
+  "message": "এই ভিডিও ডাউনলোড করুন"
+ },
+ "download": {
+  "message": "ডাউনলোড"
+ },
+ "hide": {
+  "message": "বোতাম লুকান"
+ },
+ "openVideo": {
+  "message": "আগে ভিডিওটা খুলুন"
  }
 }

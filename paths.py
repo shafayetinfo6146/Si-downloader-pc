@@ -30,7 +30,7 @@ def token():
             f.write(value)
         return value
 
-VERSION = "3.0"
+VERSION = "3.1"
 try:
     from build_info import BUILD  # written by the build
 except ImportError:
