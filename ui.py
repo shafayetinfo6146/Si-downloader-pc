@@ -552,14 +552,17 @@ class PropertiesDialog(Dialog):
 
 class CompleteDialog(Dialog):
     def __init__(self, main, item):
-        super().__init__(main, tr("Download finished") + " - SI Downloader")
+        there = item["status"] == "Duplicate"  # nothing new: show what is on the computer
+        title = tr("Already downloaded") if there else tr("Download finished")
+        super().__init__(main, title + " - SI Downloader")
         layout = QVBoxLayout(self)
-        for text in (item["name"] or hidden(item["url"]), size_text(item["size"]), item["path"]):
+        path = item.get("existing", "") if there else item["path"]
+        facts = [item["name"] or hidden(item["url"]), size_text(item["size"]), path]
+        for text in ([title] if there else []) + facts:
             label = QLabel(text)
             label.setTextFormat(Qt.PlainText)
             label.setWordWrap(True)
             layout.addWidget(label)
-        path = item["path"]
 
         def act(target):
             if target and os.path.exists(target):
@@ -568,7 +571,8 @@ class CompleteDialog(Dialog):
 
         layout.addWidget(self.buttons(
             (tr("Open"), lambda: act(path), QDialogButtonBox.AcceptRole),
-            (tr("Open folder"), lambda: act(os.path.dirname(path)), QDialogButtonBox.ActionRole),
+            (tr("Open folder"), lambda: act(os.path.dirname(path) or main.settings["folder"]),
+             QDialogButtonBox.ActionRole),
             (tr("Close"), self.reject, QDialogButtonBox.RejectRole)))
         self.setMinimumWidth(420)
 
@@ -1382,7 +1386,8 @@ class MainWindow(QMainWindow):
 
     def path_of(self, key):
         item = self.downloads.get(key)
-        return item["path"] if item and item["path"] and os.path.exists(item["path"]) else ""
+        path = (item.get("path") or item.get("existing", "")) if item else ""
+        return path if path and os.path.exists(path) else ""
 
     def play(self):
         for key in self.selected():
@@ -1391,7 +1396,7 @@ class MainWindow(QMainWindow):
 
     def activate(self):
         for key in self.selected():
-            if self.downloads.get(key)["status"] == "Done" and self.path_of(key):
+            if self.downloads.get(key)["status"] in ("Done", "Duplicate") and self.path_of(key):
                 open_path(self.path_of(key))
             else:
                 self.open_progress(key)
@@ -1464,7 +1469,7 @@ class MainWindow(QMainWindow):
 
     def update_progress(self, key):
         item, window = self.downloads.get(key), self.windows[key]
-        if not item or (item["status"] == "Done" and window.seen_running):
+        if not item or (item["status"] in ("Done", "Duplicate") and window.seen_running):
             window.close()
             self.closed(key)
         else:
@@ -1482,6 +1487,9 @@ class MainWindow(QMainWindow):
             status, queued = self.before.get(item["id"], ("Waiting", item["queued"]))
             if item["status"] == "Done" and status != "Done" and not queued and not item.get("silent") \
                     and not item.get("quit") and self.settings["show_complete"]:
+                CompleteDialog(self, item).show()
+            elif item["status"] == "Duplicate" and status != "Duplicate" and not queued \
+                    and not item.get("silent") and not item.get("quit"):
                 CompleteDialog(self, item).show()
         self.before = {i["id"]: (i["status"], i["queued"]) for i in self.downloads.items}
 
@@ -1681,6 +1689,8 @@ class MainWindow(QMainWindow):
             downloads.detail(*job[1:])
         elif kind == "meta":
             downloads.meta(*job[1:])
+        elif kind == "found":
+            downloads.found(*job[1:])
         elif kind == "file":
             downloads.finished_file(*job[1:])
         else:

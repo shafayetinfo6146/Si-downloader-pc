@@ -312,6 +312,17 @@ for part, stays in (("Photos", True), ("Torrents/pack", False)):
     ui.delete_download(os.path.join(box, "dl"), {"kind": "torrent", "name": os.path.basename(path), "path": path})
     assert os.path.isdir(path) == stays, part
 ui.paths.DOWNLOADS = real
+# a file that is already there: say which one, with its own window
+there = os.path.join(box, "there.exe")
+open(there, "w").write("x")
+again = main.downloads.add("http://127.0.0.1:9/there.exe", "file", True)
+again.update(status="Duplicate", existing=there, name="there.exe")
+notice = ui.CompleteDialog(main, again)
+assert there in [w.text() for w in notice.findChildren(ui.QLabel)]
+assert main.path_of(again["id"]) == there
+notice.close()
+main.downloads.remove(again["id"])
+assert os.path.exists(there)
 # right-to-left
 main.settings["language"] = "ar"
 main.save_settings()

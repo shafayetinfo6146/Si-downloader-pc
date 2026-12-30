@@ -209,6 +209,12 @@ class Manager:
             if os.path.exists(path):
                 item["size"] = os.path.getsize(path)
 
+    def found(self, run, path):
+        """The file this download would have made is on the computer already."""
+        item = self.runs.get(run)
+        if item:
+            item.update(existing=path, name=item["name"] or os.path.basename(path), size=os.path.getsize(path))
+
     def update(self, run, name, state):
         item = self.runs.get(run)
         if not item:  # a stopped or removed download reporting late

@@ -150,6 +150,16 @@ app.make_folders(os.path.join(box, "made"))
 assert sorted(os.listdir(os.path.join(box, "made"))) == ["Compressed", "Documents", "Music", "Programs", "Video"]
 import paths
 assert os.path.basename(paths.DOWNLOADS) != "SI Downloader"
+# asking for a saved file again says where it is
+while not app.jobs.empty():
+    app.jobs.get()
+for _ in range(2):
+    app.file_worker("again", base + "/flaky.bin", "", os.path.join(box, "twice"))
+told = []
+while not app.jobs.empty():
+    told.append(app.jobs.get())
+saved = [j[2] for j in told if j[0] == "found"]
+assert saved and os.path.isfile(saved[-1]), told
 # copied links, site rules, watched folder, feeds, numbers, a renewed address
 assert extras.clipboard_link(" https://youtu.be/abc ", app.is_file, app.torrent.is_torrent)
 assert extras.clipboard_link("https://x.org/a.zip", app.is_file, app.torrent.is_torrent)

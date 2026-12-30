@@ -301,6 +301,9 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
                     k += f" part {part[0]}-{part[1]}"
                 if not claim(k, key) or on_disk(info, audio, target, k):
                     skipped.append(k)
+                    old = load_history().get(k)
+                    if old and os.path.exists(old):
+                        jobs.put(("found", key, old))
                     return "duplicate"
                 current[0] = k
 
@@ -388,7 +391,10 @@ def file_worker(key, url, referer, target, at=None, filename="", page="", cookie
             here = place_key(url, page) if page and MEDIA.search(urlsplit(url).path) else ""
             if here and not still_there(old, target):
                 old = load_history().get(here)
-            if not claim(k, key) or still_there(old, sorted_folder(target, os.path.basename(old or ""))):
+            home = sorted_folder(target, os.path.basename(old or ""))
+            if not claim(k, key) or still_there(old, home):
+                if still_there(old, home):
+                    jobs.put(("found", key, old if os.path.exists(old) else os.path.join(home, os.path.basename(old))))
                 state = "ডুপ্লিকেট: এটা আগেই নামানো হয়েছে"
             else:
                 running.add(key)
