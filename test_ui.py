@@ -2,7 +2,7 @@
 import os, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTreeWidgetItemIterator
 import app as core, engine, lang, manager, progress, ui, vault
 
 # every connection is reported
@@ -127,12 +127,20 @@ main.set_theme("Dark")
 shot(main, "ui-dark")
 main.set_theme("Light")
 # search, categories, sorting
+def pick(key):
+    rows = QTreeWidgetItemIterator(main.side)
+    while rows.value():
+        if rows.value().data(0, ui.KEY) == key:
+            main.side.setCurrentItem(rows.value())
+            return
+        rows += 1
+    raise AssertionError(key)
+
+
 main.search.setText("film")
 assert table.topLevelItemCount() == 1
 main.search.setText("")
-for n in range(main.side.topLevelItemCount()):
-    if main.side.topLevelItem(n).data(0, ui.KEY) == "Music":
-        main.side.setCurrentItem(main.side.topLevelItem(n))
+pick("Music")
 assert [table.topLevelItem(n).text(0) for n in range(table.topLevelItemCount())] == ["song.mp3"]
 main.side.setCurrentItem(main.side.topLevelItem(0))
 table.sortByColumn(2, Qt.AscendingOrder)
@@ -151,9 +159,7 @@ scheduler.entries["start"].setText("02:30")
 scheduler.show()
 shot(scheduler, "scheduler")
 assert scheduler.apply() and main.queue_named("Night")["schedule"]["start"] == "02:30"
-for n in range(main.side.topLevelItemCount()):
-    if main.side.topLevelItem(n).data(0, ui.KEY) == "q:Night":
-        main.side.setCurrentItem(main.side.topLevelItem(n))
+pick("q:Night")
 main.delete_queue(sure=True)
 assert [q["name"] for q in main.settings["queues"]] == [manager.MAIN] and not third["queued"]
 # options, properties, choose files, countdown
