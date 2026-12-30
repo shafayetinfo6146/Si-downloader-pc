@@ -130,6 +130,19 @@ with zipfile.ZipFile(whole, "w") as z:
 assert not extras.zip_damaged(whole)
 open(os.path.join(box, "cut.zip"), "wb").write(open(whole, "rb").read()[:40])
 assert extras.zip_damaged(os.path.join(box, "cut.zip"))
+# each kind of file has its own folder; an unknown kind stays at the top
+app.by_type[0], keep = True, app.folder
+app.folder = os.path.join(box, "typed")
+for name, sub_ in [("a.zip", "Compressed"), ("a.iso", "Compressed"), ("a.exe", "Programs"), ("a.pdf", "Documents"),
+                   ("a.mp3", "Music"), ("a.mkv", "Video")]:
+    assert app.sorted_folder(app.folder, name) == os.path.join(app.folder, sub_), name
+assert app.sorted_folder(app.folder, "a.xyz") == app.folder
+assert app.sorted_folder(app.folder, "", "video", "MP3").endswith("Music")
+assert app.sorted_folder("elsewhere", "a.zip") == "elsewhere"
+os.makedirs(app.folder)
+open(os.path.join(app.folder, "half.zip.sistate"), "w").write("{}")
+assert app.sorted_folder(app.folder, "half.zip") == app.folder
+app.by_type[0], app.folder = False, keep
 # copied links, site rules, watched folder, feeds, numbers, a renewed address
 assert extras.clipboard_link(" https://youtu.be/abc ", app.is_file, app.torrent.is_torrent)
 assert extras.clipboard_link("https://x.org/a.zip", app.is_file, app.torrent.is_torrent)

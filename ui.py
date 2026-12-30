@@ -314,7 +314,7 @@ class OptionsDialog(Dialog):
                                   ("show_progress", "Show a progress window when a download starts",
                                    settings["show_progress"]),
                                   ("show_complete", "Tell me when a download finishes", settings["show_complete"]),
-                                  ("by_type", "Sort into Video, Music, ... folders", settings["by_type"]),
+                                  ("type_folders", "Sort into Video, Music, ... folders", settings["type_folders"]),
                                   ("auto_engine", "Update the video engine every week", settings["auto_engine"]),
                                   ("clipboard", "Offer to download copied links", settings["clipboard"]),
                                   ("in_order", "Torrent: download in order (to watch early)",
@@ -518,16 +518,9 @@ class PropertiesDialog(Dialog):
             self.main.downloads.save()
         if item and not item["run"] and url != item["url"] and url.lower().startswith(LINKS):
             folder = item.get("folder") or self.main.settings["folder"]
-            state = os.path.join(folder, item["name"] + ".sistate")
-            if item["name"] and os.path.isfile(state):  # keep what has arrived already
-                try:
-                    with open(state, encoding="utf-8") as f:
-                        saved = json.load(f)
-                    saved["url"] = url
-                    with open(state, "w", encoding="utf-8") as f:
-                        json.dump(saved, f)
-                except (OSError, ValueError, TypeError):
-                    pass
+            if item["name"]:  # keep what has arrived already
+                extras.renew([folder, self.main.core.sorted_folder(folder, item["name"])],
+                             item["name"], item["url"], url)
             item["url"] = url
             self.main.downloads.save()
             self.main.refresh()
@@ -777,7 +770,7 @@ class MainWindow(QMainWindow):
         settings = {"theme": "", "dark": False, "limit": 0, "parallel": 1, "folder": self.core.folder,
                     "connections": 8, "limit_active_only": False, "language": languages.system(), "hidden": [], "seed": 0,
                     "quality": "1080", "show_progress": True, "show_complete": True, "queues": [],
-                    "subtitles": "", "proxy": "", "by_type": False, "auto_engine": True,
+                    "subtitles": "", "proxy": "", "type_folders": True, "auto_engine": True,
                     "clipboard": False, "in_order": False, "thumbnails": False, "watch": "", "sites": "", "feeds": ""}
         try:
             with open(self.settings_file, encoding="utf-8") as f:
@@ -806,8 +799,14 @@ class MainWindow(QMainWindow):
         self.core.folder, self.core.speed[0] = s["folder"], int(s["limit"]) * 1024
         engine.PARTS = int(s["connections"])
         self.core.seeding[0] = int(s["seed"])
-        self.core.subtitles[0], self.core.by_type[0] = s["subtitles"], bool(s["by_type"])
+        self.core.subtitles[0], self.core.by_type[0] = s["subtitles"], bool(s["type_folders"])
         engine.PROXY[0] = s["proxy"]
+        if s["type_folders"]:  # there from the start, as people expect to find them
+            for label in manager.CATEGORIES:
+                try:
+                    os.makedirs(os.path.join(s["folder"], label), exist_ok=True)
+                except OSError:
+                    break  # an unplugged drive; made when a download arrives
         self.core.torrent.IN_ORDER[0] = bool(s["in_order"])
         self.core.thumbnails[0] = bool(s["thumbnails"])
         self.feeds_at = 0  # look at the feeds again soon
@@ -1258,7 +1257,7 @@ class MainWindow(QMainWindow):
                 item.update(name=os.path.basename(str(old["name"])), size=int(old["size"]), queued=False,
                             status="Stopped", quality=str(old.get("quality", "1080")))
                 added += 1
-            for key in ("theme", "limit", "connections", "parallel", "quality", "subtitles", "by_type"):
+            for key in ("theme", "limit", "connections", "parallel", "quality", "subtitles", "type_folders"):
                 if key in data["settings"] and type(data["settings"][key]) is type(self.settings[key]):
                     self.settings[key] = data["settings"][key]
         except (OSError, ValueError, KeyError, TypeError):

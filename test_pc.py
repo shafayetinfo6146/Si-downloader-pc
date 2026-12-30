@@ -101,8 +101,10 @@ try:
         page.get_by_text("Added").wait_for(timeout=10000)
         check("বোতাম থেকে অ্যাপে লিংক গেছে", True)
         page.screenshot(path="out/browser.png")
-        target = os.path.join(os.path.expanduser("~"), "Downloads", "SI Downloader", "*.mp4")
+        target = os.path.join(os.path.expanduser("~"), "Downloads", "SI Downloader", "Video", "*.mp4")
         check("ভিডিও নেমেছে", wait(lambda: glob.glob(target), 90))
+        check("ধরন অনুযায়ী ফোল্ডার তৈরি হয়", all(os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(target)), n))
+                                               for n in ("Video", "Music", "Programs", "Compressed", "Documents")))
         history = os.path.join(os.environ["APPDATA"], "SI Downloader", "history.json")
         check("ডাউনলোডের হিসাব রাখা হয়েছে", wait(lambda: os.path.exists(history), 30))
         # let the browser handle downloads its own way, as it does for a person

@@ -189,8 +189,10 @@ def sorted_folder(target, name, kind="file", quality=""):
     """target, or its Video / Music / ... folder when that is switched on."""
     if not by_type[0] or target != folder:
         return target
+    if name and os.path.exists(os.path.join(target, name + ".sistate")):
+        return target  # half done from before the folders: finish it where it is
     label = manager.category({"kind": kind, "name": name, "url": name, "quality": quality})
-    return os.path.join(target, label)
+    return target if label == "Other" else os.path.join(target, label)
 
 
 def video_key(info, audio):
