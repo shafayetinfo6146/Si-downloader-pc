@@ -18,7 +18,7 @@ seeder.add_torrent({"ti": info, "save_path": src})
 time.sleep(2)
 began = time.time()
 key, path = torrent.download(lt.make_magnet_uri(info) + "&x.pe=127.0.0.1:6899", dst, lambda *a: None,
-                             lambda: time.time() - began > 90, choose=lambda names: [0])
+                             lambda: time.time() - began > 90, choose=lambda names: ([0], [0]))
 seen = []
 # two finished peers normally hang up at once; keep them so the peer list can be checked
 for ses in (seeder, torrent.session()):
