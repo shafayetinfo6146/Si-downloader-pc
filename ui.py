@@ -857,6 +857,7 @@ class MainWindow(QMainWindow):
         a = self.action
         self.acts = {
             "add": a("Add URL", self.add_url, "add", ["Ctrl+N", "Ctrl+V"]),
+            "add_torrent": a("Add torrent", self.add_torrent, "torrent"),
             "many": a("Add many links", lambda: ManyDialog(self).show(), keys=["Ctrl+M"]),
             "export": a("Export list and settings", self.export_list),
             "import": a("Import list and settings", self.import_list),
@@ -892,7 +893,7 @@ class MainWindow(QMainWindow):
         bar.setMovable(False)
         bar.setIconSize(QSize(30, 30))
         bar.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        for name in ("add", "resume", "stop", "stop_all", "delete", "clean", None, "options", "scheduler",
+        for name in ("add", "add_torrent", "resume", "stop", "stop_all", "delete", "clean", None, "options", "scheduler",
                      "start_queue", "stop_queue", "vault"):
             if name is None:
                 bar.addSeparator()
@@ -919,7 +920,7 @@ class MainWindow(QMainWindow):
 
         self.side = QTreeWidget()
         self.side.setHeaderHidden(True)
-        self.side.setRootIsDecorated(False)
+        self.side.setIndentation(16)
         self.side.setAccessibleName(tr("Categories"))
         self.side.setIconSize(QSize(18, 18))
         self.show_side()
@@ -959,6 +960,8 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.split)
         self.status = QLabel()
         self.statusBar().addWidget(self.status)
+        self.total = QLabel()  # all downloads together
+        self.statusBar().addPermanentWidget(self.total)
 
     def build_menus(self):
         english = self.settings["language"] == "en"
@@ -968,7 +971,7 @@ class MainWindow(QMainWindow):
 
         bar, a = self.menuBar(), self.acts
         for name, entries in [
-            ("Tasks", ["add", "many", "folder", None, "export", "import", None, "quit"]),
+            ("Tasks", ["add", "add_torrent", "many", "folder", None, "export", "import", None, "quit"]),
             ("File", ["open", "progress", "resume", "stop", "delete", "extract", "new_link", "lock", None, "properties"]),
             ("Downloads", ["stop_all", "start_queue", "stop_queue", "new_queue", "delete_queue", "clean", None,
                            "vault", "scheduler", "options"]),
@@ -1009,19 +1012,33 @@ class MainWindow(QMainWindow):
             menu.addAction(self.action(text, slot))
 
     def show_side(self):
-        current = self.side.currentItem().data(0, KEY) if self.side.currentItem() else "All downloads"
+        picked = self.side.currentItem()
+        current = picked.data(0, KEY) if picked else "All downloads"
+        closed = {self.side.topLevelItem(n).data(0, KEY) for n in range(self.side.topLevelItemCount())
+                  if not self.side.topLevelItem(n).isExpanded()}
         self.side.blockSignals(True)
         self.side.clear()
-        entries = [(name, tr(name), SIDE_ICONS.get(name, "folder")) for name in manager.FILTERS]
-        entries += [("q:" + q["name"], tr(q["name"]), "start_queue") for q in self.settings["queues"]]
-        for key, text, icon in entries:
-            row = QTreeWidgetItem(self.side, [text])
+
+        def node(parent, key, text, icon):
+            row = QTreeWidgetItem(parent, [text])
             row.setIcon(0, icons.icon(icon))
             row.setData(0, KEY, key)
             if key == current:
                 self.side.setCurrentItem(row)
+            return row
+        kinds = node(self.side, "All downloads", tr("All downloads"), "folder")
+        for name in manager.FILTERS[1:-2]:
+            node(kinds, name, tr(name), SIDE_ICONS.get(name, "folder"))
+        for name in manager.FILTERS[-2:]:  # unfinished, finished
+            node(self.side, name, tr(name), SIDE_ICONS.get(name, "folder"))
+        queues = node(self.side, "queues", tr("Queues"), "start_queue")
+        queues.setFlags(queues.flags() & ~Qt.ItemIsSelectable)  # only a heading
+        for q in self.settings["queues"]:
+            node(queues, "q:" + q["name"], tr(q["name"]), "start_queue")
+        for parent in (kinds, queues):
+            parent.setExpanded(parent.data(0, KEY) not in closed)
         if not self.side.currentItem():
-            self.side.setCurrentItem(self.side.topLevelItem(0))
+            self.side.setCurrentItem(kinds)
         self.side.blockSignals(False)
 
     # ---- view
@@ -1131,6 +1148,11 @@ class MainWindow(QMainWindow):
         running = "   " + tr("Queue running") + ": " + ", ".join(tr(n) for n in self.downloads.on) \
             if self.downloads.on else ""
         self.enable_actions()
+        active = [i for i in self.downloads.items if i["run"] is not None]
+        speed = sum(progress.rate_value(i["rate"]) for i in active)
+        total = f"\u2193 {speed:.1f} MB/s  ({len(active)})" if active else ""
+        if self.total.text() != total:
+            self.total.setText(total)
         text = tr("{n} downloads").format(n=len(shown)) + running
         if self.status.text() != text:
             self.status.setText(text)
@@ -1144,6 +1166,16 @@ class MainWindow(QMainWindow):
         dialog = AddDialog(self, address)
         dialog.show()
         return dialog
+
+    def add_torrent(self, path=""):
+        """A .torrent file from the computer; magnet links go through Add URL."""
+        path = path or QFileDialog.getOpenFileName(self, tr("Add torrent"), "", "Torrent (*.torrent)")[0]
+        if not path:
+            return None
+        item = self.downloads.add(path, "torrent")
+        self.refresh()
+        self.popup_progress(item)
+        return item
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls() or event.mimeData().hasText():
@@ -1410,7 +1442,13 @@ class MainWindow(QMainWindow):
             window.close()
             self.closed(key)
         else:
-            window.show_item(item, status_text(item), self.downloads.details.get(key))
+            detail = dict(self.downloads.details.get(key) or {})
+            if item["kind"] == "file" and item["name"] and item["status"] != "Done":
+                folder = item.get("folder") or extras.site_rule(self.settings["sites"], item["url"])[0] \
+                    or self.settings["folder"]
+                detail["segments"] = extras.segments(
+                    [self.core.sorted_folder(folder, item["name"]), folder], item["name"])
+            window.show_item(item, status_text(item), detail)
 
     def announce_finished(self):
         """A message for each download that has just finished, unless it ran from a queue."""

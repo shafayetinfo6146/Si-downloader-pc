@@ -270,6 +270,25 @@ main.watch_sources()
 assert len(main.downloads.items) == before + 1 and not os.path.exists(dropped)
 main.downloads.remove(main.downloads.items[-1]["id"])
 main.settings["watch"] = ""
+# the side tree, a torrent from a file, the file map
+kinds = main.side.topLevelItem(0)
+assert kinds.data(0, ui.KEY) == "All downloads" and kinds.childCount() == 7 and kinds.isExpanded()
+assert main.side.topLevelItem(main.side.topLevelItemCount() - 1).childCount() == len(main.settings["queues"])
+main.side.setCurrentItem(kinds.child(0))
+main.refresh()
+main.side.setCurrentItem(kinds)
+seed = os.path.join(box, "one.torrent")
+open(seed, "w").write("x")
+added = main.add_torrent(seed)
+assert added["kind"] == "torrent"
+main.downloads.stop(added["id"])
+if added["id"] in main.windows:
+    main.windows[added["id"]].close()
+main.downloads.remove(added["id"])
+strip = ui.progress.Segments()
+strip.resize(400, 18)
+strip.set(1000, [(500, 1000)])
+assert strip.accessibleDescription() == "50%" and not strip.grab().isNull()
 # right-to-left
 main.settings["language"] = "ar"
 main.save_settings()

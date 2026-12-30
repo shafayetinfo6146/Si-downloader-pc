@@ -117,6 +117,35 @@ class Pieces(QWidget):
             p.drawRect(QRectF(4 + n % across * 14, 4 + n // across * 14, 11, 11))
 
 
+class Segments(QWidget):
+    """The whole file from left to right; the filled stretches have arrived."""
+
+    def __init__(self):
+        super().__init__()
+        self.size, self.todo = 0, []
+        self.setFixedHeight(18)
+        self.setAccessibleName(tr("Pieces"))
+
+    def set(self, size, todo):
+        if (size, todo) == (self.size, self.todo):
+            return
+        self.size, self.todo = size, todo
+        left = sum(b - a for a, b in todo)
+        self.setAccessibleDescription(percent(size - left, size))
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.fillRect(self.rect(), self.palette().base())
+        if not self.size:
+            return
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), QColor(icons.VIOLET))
+        for a, b in self.todo:
+            p.fillRect(QRectF(a * w / self.size, 0, (b - a) * w / self.size, h), self.palette().base())
+            p.fillRect(QRectF(a * w / self.size, 0, 2, h), QColor(icons.GREEN))  # a connection's place
+
+
 class Window(QDialog):
     def __init__(self, item, pause, resume, closed, set_limit=lambda key, kbs: None):
         super().__init__(None, Qt.Window)
@@ -134,6 +163,9 @@ class Window(QDialog):
         self.bar = QProgressBar()
         self.bar.setAccessibleName(tr("Progress"))
         layout.addWidget(self.bar)
+        self.segments = Segments() if item["kind"] == "file" else None
+        if self.segments:
+            layout.addWidget(self.segments)
         self.graph = Graph()
         layout.addWidget(self.graph)
         own = QHBoxLayout()
@@ -200,6 +232,11 @@ class Window(QDialog):
         if running:
             self.graph.add(rate_value(item["rate"]))
         detail = detail or {}
+        if self.segments:
+            if item["status"] == "Done":
+                self.segments.set(max(item["size"] or 1, 1), [])
+            elif detail.get("segments"):
+                self.segments.set(*detail["segments"])
         for name, table in self.tables.items():
             if name not in detail:
                 continue

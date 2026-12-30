@@ -184,3 +184,15 @@ def zip_damaged(path):
         return False
     except Exception:
         return True
+
+
+def segments(folders, name):
+    """(size, stretches still missing) of a half done file, or None."""
+    for folder in folders:
+        try:
+            with open(os.path.join(folder, name + ".sistate"), encoding="utf-8") as f:
+                saved = json.load(f)
+            return int(saved["size"]), [(int(a), int(b)) for a, b in saved["todo"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return None
