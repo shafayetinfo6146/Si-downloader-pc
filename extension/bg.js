@@ -70,19 +70,27 @@ async function handle({stream, video, ...m}, sender) {
   }
   return post(m);
 }
-api.runtime.onMessage.addListener((m, sender, reply) => { handle(m, sender).then(reply); return true; });
+let skipUntil = 0;  // Alt+click: the next download stays with the browser
+api.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m.skip) { skipUntil = Date.now() + 15000; return; }
+  handle(m, sender).then(reply);
+  return true;
+});
 
 // hand the browser's own downloads to the app; the browser keeps them if the app can't take them
 const big = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|dmg|exe|msi|msu|cab|apk|apks|xapk|deb|rpm|bin|pdf|docx?|xlsx?|pptx?|epub|mp4|mkv|webm|avi|mov|m4v|mp3|m4a|flac|wav|torrent)$/i;
 const archive = /zip|rar|7z|tar|iso9660|x-msdownload|x-msi|android\.package|octet-stream|bittorrent/i;
 async function take(item) {
-  const set = await new Promise(done => chrome.storage.local.get({catch: true}, done));
+  const set = await new Promise(done => chrome.storage.local.get({catch: true, off: []}, done));
   const url = item.finalUrl || item.url;
   if (!set.catch || (item.state && item.state !== "in_progress") || item.byExtensionId || !/^https?:/.test(url)) return;
   const given = (item.filename || "").split(/[\\/]/).pop();
   const name = given || new URL(url).pathname;
   const size = Math.max(item.totalBytes || 0, item.fileSize || 0);
   if (!big.test(name) && !archive.test(item.mime || "") && !(size > 5 * 1048576)) return;
+  if (Date.now() < skipUntil) { skipUntil = 0; return; }
+  const host = u => { try { return new URL(u).hostname; } catch { return ""; } };
+  if (set.off.includes(host(item.referrer || url))) return;
   const call = (fn) => new Promise(done => chrome.downloads[fn](item.id, () => done(!chrome.runtime.lastError)));
   if (!await call("pause")) return;
   if (posted.has(item.url)) return void await call("resume");

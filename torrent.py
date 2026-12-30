@@ -114,11 +114,12 @@ def download(source, folder, progress, stopped, limit=lambda: 0, choose=None, se
         files = info.files()
         if choose and files.num_files() > 1:
             handle.pause()
-            wanted = choose([files.file_path(i) for i in range(files.num_files())])
+            picked = choose([files.file_path(i) for i in range(files.num_files())])
+            wanted, first = picked or (None, [])
             if not wanted:
                 raise engine.Cancelled()
             everything = len(wanted) == files.num_files()
-            handle.prioritize_files([4 if i in wanted else 0 for i in range(files.num_files())])
+            handle.prioritize_files([(7 if i in first else 4) if i in wanted else 0 for i in range(files.num_files())])
             handle.resume()
             time.sleep(1)  # priorities apply asynchronously
         while True:

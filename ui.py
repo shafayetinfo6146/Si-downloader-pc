@@ -184,6 +184,9 @@ class AddDialog(Dialog):
         form.addRow(tr("Audio language"), self.audio)
         self.playlist = QCheckBox(tr("Whole playlist"))
         form.addRow("", self.playlist)
+        self.part = QLineEdit()
+        self.part.setPlaceholderText("1:00-2:30")
+        form.addRow(tr("Only this part of the video"), self.part)
         self.queue = QComboBox()
         for q in settings["queues"]:
             self.queue.addItem(tr(q["name"]), q["name"])
@@ -214,7 +217,13 @@ class AddDialog(Dialog):
         elif core.is_file(url):
             item = downloads.add(url, "file", later, queue=queue)
         else:
-            item = downloads.add(url, "video", later, quality=self.quality.currentText(),
+            part = self.part.text().strip()
+            try:
+                extras.section(part)
+            except ValueError:
+                QMessageBox.warning(self, "SI Downloader", tr("Write the part like 1:00-2:30"))
+                return None
+            item = downloads.add(url, "video", later, quality=self.quality.currentText(), section=part,
                                  playlist=self.playlist.isChecked(), lang=self.audio.currentText(), queue=queue)
         self.accept()
         if not later:
@@ -309,7 +318,8 @@ class OptionsDialog(Dialog):
                                   ("auto_engine", "Update the video engine every week", settings["auto_engine"]),
                                   ("clipboard", "Offer to download copied links", settings["clipboard"]),
                                   ("in_order", "Torrent: download in order (to watch early)",
-                                   settings["in_order"])]:
+                                   settings["in_order"]),
+                                  ("thumbnails", "Save the video's picture too", settings["thumbnails"])]:
             self.checks[key] = QCheckBox(tr(label))
             self.checks[key].setChecked(bool(value))
             form.addRow("", self.checks[key])
@@ -447,12 +457,15 @@ class PropertiesDialog(Dialog):
 
     def __init__(self, main, item):
         super().__init__(main, tr("Properties"))
-        self.main, self.key = main, item["id"]
+        self.main, self.key, self.rename = main, item["id"], None
         form = QFormLayout(self)
         for label, value in [("File name", item["name"]), ("Status", status_text(item)),
                              ("Size", size_text(item["size"])), ("Save to", item["path"]), ("Added", item["added"])]:
             field = QLineEdit(str(value))
             field.setReadOnly(True)
+            if label == "File name" and item["status"] == "Done" and os.path.isfile(item["path"] or ""):
+                field.setReadOnly(False)
+                self.rename = field
             field.setMinimumWidth(440)
             form.addRow(tr(label), field)
         if item["path"] and os.path.isfile(item["path"]):
@@ -486,6 +499,20 @@ class PropertiesDialog(Dialog):
 
     def apply(self):
         item, url = self.main.downloads.get(self.key), self.address.text().strip()
+        new = self.rename.text().strip() if self.rename else ""
+        if item and new and new != item["name"]:
+            old, path = item["path"], os.path.join(os.path.dirname(item["path"]), engine.safe_name(new))
+            try:
+                if os.path.exists(path):
+                    raise OSError(tr("A file with this name is already there"))
+                os.rename(old, path)
+            except OSError as e:
+                QMessageBox.warning(self, tr("Properties"), str(e))
+                return
+            item.update(path=path, name=os.path.basename(path))
+            self.main.core.moved(old, path)  # it still counts as downloaded
+            self.main.downloads.save()
+            self.main.refresh()
         if item and not item["run"] and item["kind"] == "file":
             item["mirrors"] = [u for u in self.mirrors.text().split() if u.lower().startswith(LINKS[:4])]
             self.main.downloads.save()
@@ -544,13 +571,29 @@ class ChooseDialog(Dialog):
             row.setCheckState(Qt.Checked)
         layout.addWidget(self.list)
         self.resize(560, 400)
-        replied = []
+        replied, first = [], set()
+
+        def mark():
+            n = self.list.currentRow()
+            if n >= 0:
+                first.symmetric_difference_update({n})
+                font = self.list.item(n).font()
+                font.setBold(n in first)
+                self.list.item(n).setFont(font)
+        if button == "Download":
+            early = QPushButton(tr("Download this one first"))
+            early.setAutoDefault(False)
+            early.clicked.connect(lambda _=False: mark())
+            layout.addWidget(early)
+        self.mark = mark
 
         def reply(accepted):
             if not replied:
                 replied.append(True)
                 answer.append([n for n in range(self.list.count())
                                if self.list.item(n).checkState() == Qt.Checked] if accepted else None)
+                if accepted and first:
+                    answer.append(sorted(first))
                 ready.set()
 
         self.accepted.connect(lambda: reply(True))
@@ -735,7 +778,7 @@ class MainWindow(QMainWindow):
                     "connections": 8, "limit_active_only": False, "language": languages.system(), "hidden": [], "seed": 0,
                     "quality": "1080", "show_progress": True, "show_complete": True, "queues": [],
                     "subtitles": "", "proxy": "", "by_type": False, "auto_engine": True,
-                    "clipboard": False, "in_order": False, "watch": "", "sites": "", "feeds": ""}
+                    "clipboard": False, "in_order": False, "thumbnails": False, "watch": "", "sites": "", "feeds": ""}
         try:
             with open(self.settings_file, encoding="utf-8") as f:
                 settings.update(json.load(f))
@@ -766,6 +809,7 @@ class MainWindow(QMainWindow):
         self.core.subtitles[0], self.core.by_type[0] = s["subtitles"], bool(s["by_type"])
         engine.PROXY[0] = s["proxy"]
         self.core.torrent.IN_ORDER[0] = bool(s["in_order"])
+        self.core.thumbnails[0] = bool(s["thumbnails"])
         self.feeds_at = 0  # look at the feeds again soon
         if hasattr(self, "downloads"):
             self.downloads.queues = {q["name"]: int(q["parallel"]) for q in s["queues"]}
@@ -795,7 +839,7 @@ class MainWindow(QMainWindow):
         else:
             work, args = self.core.worker, (key, item["url"], item["quality"], item["playlist"],
                                             folder, item["lang"], cookies, None, item.get("filename", ""),
-                                            item["referer"])
+                                            item["referer"], extras.section(item.get("section")))
         threading.Thread(target=work, args=args, daemon=True).start()
 
     # ---- building the window

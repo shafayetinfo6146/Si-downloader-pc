@@ -165,7 +165,22 @@
     host.style.top = clamp(r.top + offset.y, innerHeight - 40) + "px";
   }
 
+  // switched off for this site (or for the page this frame sits in)
+  const hosts = [location.hostname];
+  try { hosts.push(new URL([...location.ancestorOrigins].pop()).hostname); } catch {}
+  let off = false;
+  const store = chrome.storage && chrome.storage.local;
+  if (store) {
+    const read = () => store.get({off: []}, got => { off = hosts.some(h => got.off.includes(h)); find(); });
+    chrome.storage.onChanged.addListener(changes => changes.off && read());
+    setTimeout(read);
+  }
+  addEventListener("click", e => {
+    if (e.altKey && e.target.closest && e.target.closest("a[href]")) chrome.runtime.sendMessage({skip: true});
+  }, true);
+
   function find() {
+    if (off) { if (host) host.style.display = "none"; return; }
     if (host && menu.style.display !== "none" && video.isConnected && usable(video)) return place();
     const all = [...document.querySelectorAll("video")].filter(usable);
     const next = all.find(under) || all.filter(v => !v.paused).sort((a, b) => area(b) - area(a))[0]

@@ -1,5 +1,5 @@
 """Small helpers without any window: clipboard links, site rules, watched folder, feeds, numbers."""
-import json, os, re, shutil, time, urllib.parse
+import json, os, re, shutil, time, urllib.parse, zipfile
 import xml.etree.ElementTree as ET
 
 VIDEO_PAGE = re.compile(
@@ -149,3 +149,38 @@ def renew(folders, name, old, new):
         except (OSError, ValueError, AttributeError):
             pass
     return False
+
+
+def section(text):
+    """"1:00-2:30" -> (60, 150), "" -> None; anything else is an error."""
+    text = (text or "").strip()
+    if not text:
+        return None
+
+    def seconds(part):
+        fields = part.strip().split(":")
+        if len(fields) > 3 or not all(f.isdigit() for f in fields):
+            raise ValueError("Write the part like 1:00-2:30")
+        total = 0
+        for f in fields:
+            total = total * 60 + int(f)
+        return total
+    start, sep, end = text.partition("-")
+    if not sep or seconds(end) <= seconds(start):
+        raise ValueError("Write the part like 1:00-2:30")
+    return seconds(start), seconds(end)
+
+
+def zip_damaged(path):
+    """True when a downloaded ZIP cannot be read back. Password protected files are left alone."""
+    if not path.lower().endswith(".zip"):
+        return False
+    try:
+        with zipfile.ZipFile(path) as z:
+            if any(i.flag_bits & 1 for i in z.infolist()):
+                return False
+            return z.testzip() is not None
+    except NotImplementedError:  # a packing method Python does not know
+        return False
+    except Exception:
+        return True

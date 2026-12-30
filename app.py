@@ -21,6 +21,7 @@ limits = {}  # download id -> its own bytes per second
 seeding = [0]  # minutes to keep sharing a finished torrent
 subtitles = [""]  # language of the subtitles to add to videos, "" = none
 by_type = [False]  # save into Video, Music... folders
+thumbnails = [False]  # keep the video's picture next to it
 RETRIES, RETRY_WAIT = 3, 5
 # parts of a link that change every time although the file is the same
 SIGNATURE = re.compile(r"(token|sig|signature|expires?|exp|e|st|t|hash|hmac|auth|key|policy|hdnts|hdnea|x-amz-.*|x-goog-.*|key-pair-id|_)$", re.I)
@@ -210,6 +211,8 @@ def on_disk(info, audio, target, key=""):
     path = load_history().get(key or video_key(info, audio))
     if still_there(path, target):
         return True
+    if " part " in key:  # the whole video on disk does not stand for a part of it
+        return False
     site, vid = info.get("extractor_key") or info.get("ie_key") or "", info.get("id")
     if not vid or site in ("", "Generic") or not os.path.isdir(target):
         return False
@@ -221,7 +224,7 @@ def on_disk(info, audio, target, key=""):
     return False
 
 
-def options(quality, playlist, target, hook, lang="", filename=""):
+def options(quality, playlist, target, hook, lang="", filename="", part=None):
     o = {"outtmpl": os.path.join(target, "%(title).80s [%(id)s].%(ext)s"), "noplaylist": not playlist,
          "progress_hooks": [hook], "logger": Quiet(), "concurrent_fragment_downloads": 8,
          "continuedl": True, "windowsfilenames": True}
@@ -230,6 +233,12 @@ def options(quality, playlist, target, hook, lang="", filename=""):
         if ext[1:].lower() not in ("mp4", "mkv", "webm", "mp3", "m4a"):
             stem += ext
         o["outtmpl"] = os.path.join(target, stem.replace("%", "%%") + ".%(ext)s")
+    if thumbnails[0]:
+        o["writethumbnail"] = True
+    if part:  # only this stretch of the video, under its own name
+        o["download_ranges"] = yt_dlp.utils.download_range_func(None, [part])
+        stem, ext = o["outtmpl"].rsplit(".%(ext)s", 1)[0], ".%(ext)s"
+        o["outtmpl"] = f"{stem} [part {part[0]}-{part[1]}]{ext}"
     want = f"[language^={lang}]" if lang else ""
     if quality == "MP3":
         o["format"] = f"ba{want}/ba/b" if lang else "ba/b"
@@ -247,7 +256,7 @@ def options(quality, playlist, target, hook, lang="", filename=""):
     return o
 
 
-def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, filename="", referer=""):
+def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, filename="", referer="", part=None):
     streams = {}  # video and sound arrive as separate files
     live = {}  # the running yt-dlp's settings, so a new limit applies at once
 
@@ -268,7 +277,7 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
     while at and time.time() < at and key not in cancelled:
         time.sleep(1)
     # a link to a file of any kind, whatever its extension, is not a page to search for a video
-    if not (cookies or referer or playlist or quality == "MP3" or STREAM.search(url)
+    if not (cookies or referer or playlist or part or quality == "MP3" or STREAM.search(url)
             or extras.VIDEO_PAGE.match(url)) and plain_file(url, referer, streams_too=False):
         return file_worker(key, url, referer, target, None, filename)
     direct = False
@@ -286,6 +295,8 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
                 if incomplete:  # playlist entry not fully read yet
                     return None
                 k = place_key(url, referer) + (" audio" if audio else "") if referer else video_key(info, audio)
+                if part:
+                    k += f" part {part[0]}-{part[1]}"
                 if not claim(k, key) or on_disk(info, audio, target, k):
                     skipped.append(k)
                     return "duplicate"
@@ -297,7 +308,7 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
                     done.append(path)
                     jobs.put(("file", key, path))
 
-            o = options(quality, playlist, target, hook, lang, filename)
+            o = options(quality, playlist, target, hook, lang, filename, part)
             if cap(key):
                 o["ratelimit"] = cap(key)
                 o["concurrent_fragment_downloads"] = 1  # the limit is per fragment
@@ -405,7 +416,8 @@ def file_worker(key, url, referer, target, at=None, filename="", page="", cookie
                 if here:
                     remember(here, path)
                 jobs.put(("file", key, path))
-                jobs.put(("update", key, os.path.basename(path), "Done"))
+                done = "Done The ZIP file is damaged" if extras.zip_damaged(path) else "Done"
+                jobs.put(("update", key, os.path.basename(path), done))
                 return
         except engine.Cancelled:
             state = "Cancelled"
@@ -430,7 +442,7 @@ def torrent_worker(key, source, target, ask=True):
         while not ready.wait(0.5):
             if key in cancelled:
                 return None
-        return answer[0]
+        return answer[0] and (answer[0], answer[1] if len(answer) > 1 else [])
 
     def seen(info_hash):
         if not claim("torrent " + info_hash, key):

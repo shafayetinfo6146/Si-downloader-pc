@@ -52,3 +52,14 @@ $("pick").onclick = async () => {
 
 chrome.storage.local.get({catch: true}, set => $("k").checked = set.catch);
 $("k").onchange = () => chrome.storage.local.set({catch: $("k").checked});
+
+tab(t => {
+  let host = "";
+  try { host = new URL(t.url).hostname; } catch {}
+  chrome.storage.local.get({off: []}, set => $("o").checked = set.off.includes(host));
+  $("o").onchange = () => chrome.storage.local.get({off: []}, set => {
+    const off = set.off.filter(h => h !== host);
+    if ($("o").checked && host) off.push(host);
+    chrome.storage.local.set({off});
+  });
+});

@@ -115,6 +115,21 @@ files["/thing.xyz"] = b"z" * 5000
 app.worker("u", base + "/thing.xyz", "Best", False, os.path.join(box, "any"))
 assert open(os.path.join(box, "any", "thing.xyz"), "rb").read() == b"z" * 5000
 assert app.is_file(base + "/app.ipa") and app.is_file(base + "/x.dmg?t=1")
+# a part of a video, and a damaged ZIP
+assert extras.section("1:00-2:30") == (60, 150) and extras.section("") is None
+for wrong in ("5", "2:00-1:00", "a-b"):
+    try:
+        extras.section(wrong)
+    except ValueError:
+        continue
+    raise AssertionError(wrong)
+import zipfile
+whole = os.path.join(box, "ok.zip")
+with zipfile.ZipFile(whole, "w") as z:
+    z.writestr("a.txt", "hello" * 100)
+assert not extras.zip_damaged(whole)
+open(os.path.join(box, "cut.zip"), "wb").write(open(whole, "rb").read()[:40])
+assert extras.zip_damaged(os.path.join(box, "cut.zip"))
 # copied links, site rules, watched folder, feeds, numbers, a renewed address
 assert extras.clipboard_link(" https://youtu.be/abc ", app.is_file, app.torrent.is_torrent)
 assert extras.clipboard_link("https://x.org/a.zip", app.is_file, app.torrent.is_torrent)
