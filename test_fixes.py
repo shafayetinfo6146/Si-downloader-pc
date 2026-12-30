@@ -146,6 +146,10 @@ app.by_type[0], app.folder = False, keep
 import extras
 open(os.path.join(box, "map.bin.sistate"), "w").write('{"size": 10, "todo": [[5, 10]]}')
 assert extras.segments([box], "map.bin") == (10, [(5, 10)]) and extras.segments([box], "no") is None
+app.make_folders(os.path.join(box, "made"))
+assert sorted(os.listdir(os.path.join(box, "made"))) == ["Compressed", "Documents", "Music", "Programs", "Video"]
+import paths
+assert os.path.basename(paths.DOWNLOADS) != "SI Downloader"
 # copied links, site rules, watched folder, feeds, numbers, a renewed address
 assert extras.clipboard_link(" https://youtu.be/abc ", app.is_file, app.torrent.is_torrent)
 assert extras.clipboard_link("https://x.org/a.zip", app.is_file, app.torrent.is_torrent)

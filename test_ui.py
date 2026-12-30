@@ -295,6 +295,23 @@ strip = ui.progress.Segments()
 strip.resize(400, 18)
 strip.set(1000, [(500, 1000)])
 assert strip.accessibleDescription() == "50%" and not strip.grab().isNull()
+# half done in the old default folder, and the person's own folders in Downloads
+old = os.path.join(box, "olddefault")
+os.makedirs(os.path.join(old, "Compressed"))
+open(os.path.join(old, "Compressed", "half.zip.sistate"), "w").write("{}")
+half = main.downloads.add("http://127.0.0.1:9/half.zip", "file", True)
+half["name"] = "half.zip"
+ui.keep_unfinished(main.downloads, old)
+assert half["folder"] == os.path.join(old, "Compressed")
+main.downloads.remove(half["id"])
+real, ui.paths.DOWNLOADS = ui.paths.DOWNLOADS, os.path.join(box, "dl")
+for part in ("Photos", "Torrents/pack"):
+    os.makedirs(os.path.join(box, "dl", part))
+for part, stays in (("Photos", True), ("Torrents/pack", False)):
+    path = os.path.join(box, "dl", *part.split("/"))
+    ui.delete_download(os.path.join(box, "dl"), {"kind": "torrent", "name": os.path.basename(path), "path": path})
+    assert os.path.isdir(path) == stays, part
+ui.paths.DOWNLOADS = real
 # right-to-left
 main.settings["language"] = "ar"
 main.save_settings()

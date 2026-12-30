@@ -432,6 +432,8 @@ def file_worker(key, url, referer, target, at=None, filename="", page="", cookie
 
 
 def torrent_worker(key, source, target, ask=True):
+    if by_type[0] and target == folder:
+        target = os.path.join(folder, "Torrents")
     def progress(got, size, rate, note):
         pct = f"{got * 100 / size:.0f}%" if size else note
         jobs.put(("meta", key, size, (size - got) / rate if size and rate and note != "Seeding" else None))
@@ -567,12 +569,35 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
 
+def chosen_folder():
+    """The save folder from the settings; the old default counts as the new one."""
+    try:
+        with open(os.path.join(paths.DATA, "settings.json"), encoding="utf-8") as f:
+            chosen = json.load(f)["folder"]
+        if chosen and os.path.normcase(os.path.abspath(chosen)) != os.path.normcase(paths.OLD_DOWNLOADS):
+            return chosen
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return folder
+
+
+def make_folders(target):
+    for label in manager.CATEGORIES:
+        try:
+            os.makedirs(os.path.join(target, label), exist_ok=True)
+        except OSError:
+            pass  # an unplugged drive; made when a download arrives
+
+
 def main():
     if "--fetch-engine" in sys.argv:  # the build checks that a downloaded engine is really used
         updates.fetch(force=True)
         return
     if "--check-engine" in sys.argv:
         sys.exit(0 if updates.FOLDER in (yt_dlp.__file__ or "") else 1)
+    if "--make-folders" in sys.argv:  # run by the installer
+        make_folders(chosen_folder())
+        return
     if "--check-torrent" in sys.argv:
         torrent.session()
         return

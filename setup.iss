@@ -35,6 +35,7 @@ begin
   Result := '';
 end;
 [Run]
+Filename: "{app}\SIDownloader.exe"; Parameters: "--make-folders"; Flags: runhidden waituntilterminated
 Filename: "{app}\SIDownloader.exe"; Flags: nowait; Check: WizardSilent
 Filename: "{app}\help.html"; Flags: shellexec postinstall skipifsilent; Description: "Add the browser extension"
 Filename: "{app}\SIDownloader.exe"; Flags: nowait postinstall skipifsilent; Description: "Open SI Downloader"

@@ -11,7 +11,24 @@ elif sys.platform == "darwin":
 else:
     _user_data = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
 DATA = os.path.join(HERE, "data") if PORTABLE else os.path.join(_user_data, "SI Downloader")
-DOWNLOADS = os.path.join(HERE, "Downloads") if PORTABLE else os.path.join(HOME, "Downloads", "SI Downloader")
+
+
+def _system_downloads():
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+                value = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")[0]
+            if value:
+                return os.path.expandvars(value)
+        except OSError:
+            pass
+    return os.path.join(HOME, "Downloads")
+
+
+DOWNLOADS = os.path.join(HERE, "Downloads") if PORTABLE else _system_downloads()
+OLD_DOWNLOADS = os.path.join(HOME, "Downloads", "SI Downloader")  # the default up to build 31
 EXTENSION = os.path.join(HERE, "extension") if PORTABLE or sys.platform != "win32" else os.path.join(HOME, "SI Downloader Extension")
 VAULT = os.path.join(HERE, "Vault") if PORTABLE else os.path.join(HOME, "SI Downloader Vault")
 PORT = 47615

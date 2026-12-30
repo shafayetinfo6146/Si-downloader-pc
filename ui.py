@@ -75,6 +75,23 @@ def expand(text):
     return list(dict.fromkeys(found))[:500]
 
 
+def keep_unfinished(downloads, old):
+    """What was half done in the old default folder is finished there."""
+    for item in downloads.items:
+        if item.get("folder") or item["status"] == "Done":
+            continue
+        spots = [old] + [os.path.join(old, label) for label in manager.CATEGORIES]
+        if item["kind"] == "torrent":
+            if os.path.isdir(old):
+                item["folder"] = old
+        elif item["name"]:
+            for spot in spots:
+                if any(os.path.exists(os.path.join(spot, item["name"] + end)) for end in (".sistate", ".part")):
+                    item["folder"] = spot
+                    break
+    downloads.save()
+
+
 def sha256_of(path):
     value = hashlib.sha256()
     with open(path, "rb") as f:
@@ -91,12 +108,18 @@ def delete_download(folder, item):
         for base in [folder] + [os.path.join(folder, label) for label in manager.CATEGORIES]:
             start = os.path.join(base, name)
             targets += [start + end for end in (".sipart", ".sistate", ".part", ".ytdl")]
+    # directly in Downloads there are the person's own folders: only our Torrents folder is emptied there
+    here = os.path.normcase(os.path.abspath(folder))
+    homes = [os.path.join(here, os.path.normcase("Torrents"))]
+    if here != os.path.normcase(os.path.abspath(paths.DOWNLOADS)):
+        homes.append(here)
     for target in targets:
         try:
             if os.path.isfile(target):
                 os.remove(target)
             elif item["kind"] == "torrent" and os.path.isdir(target) \
-                    and os.path.dirname(os.path.abspath(target)) == os.path.abspath(folder):
+                    and os.path.normcase(os.path.dirname(os.path.abspath(target))) in homes \
+                    and os.path.basename(target) not in (*manager.CATEGORIES, "Torrents"):
                 shutil.rmtree(target)
         except OSError:
             pass
@@ -663,6 +686,9 @@ class MainWindow(QMainWindow):
         self.downloads = manager.Manager(os.path.join(self.data, "list.json"), self.start_download,
                                          core.cancelled.add)
         self.before = {i["id"]: (i["status"], i["queued"]) for i in self.downloads.items}
+        if self.moved_from_old:
+            keep_unfinished(self.downloads, paths.OLD_DOWNLOADS)
+            self.save_settings()
         self.apply_settings()
         self.setWindowTitle("SI Downloader")
         self.setWindowIcon(icons.icon("add"))
@@ -786,6 +812,10 @@ class MainWindow(QMainWindow):
             q["schedule"] = {**schedule.DEFAULT, **q.get("schedule", {})}
         if paths.PORTABLE and not os.path.isdir(os.path.dirname(settings["folder"])):
             settings["folder"] = self.core.folder  # the drive letter changed
+        self.moved_from_old = not paths.PORTABLE and os.path.normcase(os.path.abspath(settings["folder"])) \
+            == os.path.normcase(paths.OLD_DOWNLOADS)
+        if self.moved_from_old:
+            settings["folder"] = self.core.folder
         languages.current[0] = settings["language"]
         self.settings = settings
 
@@ -801,12 +831,8 @@ class MainWindow(QMainWindow):
         self.core.seeding[0] = int(s["seed"])
         self.core.subtitles[0], self.core.by_type[0] = s["subtitles"], bool(s["type_folders"])
         engine.PROXY[0] = s["proxy"]
-        if s["type_folders"]:  # there from the start, as people expect to find them
-            for label in manager.CATEGORIES:
-                try:
-                    os.makedirs(os.path.join(s["folder"], label), exist_ok=True)
-                except OSError:
-                    break  # an unplugged drive; made when a download arrives
+        if s["type_folders"]:
+            self.core.make_folders(s["folder"])
         self.core.torrent.IN_ORDER[0] = bool(s["in_order"])
         self.core.thumbnails[0] = bool(s["thumbnails"])
         self.feeds_at = 0  # look at the feeds again soon
