@@ -337,6 +337,8 @@ class OptionsDialog(Dialog):
                                   ("show_progress", "Show a progress window when a download starts",
                                    settings["show_progress"]),
                                   ("show_complete", "Tell me when a download finishes", settings["show_complete"]),
+                                  ("ask_before", "Ask before a download from the browser starts",
+                                   settings["ask_before"]),
                                   ("type_folders", "Sort into Video, Music, ... folders", settings["type_folders"]),
                                   ("auto_engine", "Update the video engine every week", settings["auto_engine"]),
                                   ("clipboard", "Offer to download copied links", settings["clipboard"]),
@@ -550,31 +552,143 @@ class PropertiesDialog(Dialog):
         self.accept()
 
 
+def fixed_line(text):
+    """A long path or address: one line that can be read through and copied."""
+    line = QLineEdit(text)
+    line.setReadOnly(True)
+    line.setCursorPosition(0)
+    return line
+
+
+class InfoDialog(Dialog):
+    """What IDM asks before a download from the browser: where to, now or later."""
+
+    def __init__(self, main, url, kind, cookies, extra):
+        super().__init__(main, tr("Download File Info") + " - SI Downloader")
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)  # the person is looking at the browser
+        self.setWindowIcon(icons.icon("add"))
+        self.main, self.url, self.kind, self.cookies, self.extra = main, url, kind, cookies, extra
+        form = QFormLayout(self)
+        address = fixed_line(hidden(url))
+        address.setMinimumWidth(440)
+        form.addRow(tr("Address"), address)
+        given = extra.get("filename", "")
+        if kind == "file":
+            given = given or urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1])
+        self.name = QLineEdit(engine.safe_name(given) if given else "")
+        self.name.setPlaceholderText(extra.get("name", "") or tr("The video's own title"))
+        self.suggested = self.name.text()
+        sample = {"kind": kind, "name": self.suggested, "url": url, "quality": extra.get("quality", "")}
+        self.category = QComboBox()
+        for label in (*manager.CATEGORIES, "Other"):
+            self.category.addItem(tr(label), label)
+        self.category.setCurrentIndex(self.category.findData(
+            manager.category(sample) if manager.category(sample) in manager.CATEGORIES else "Other"))
+        form.addRow(tr("Category"), self.category)
+        row = QHBoxLayout()
+        self.folder = QLineEdit(self.usual_folder())
+        browse = QPushButton("...")
+        browse.setAccessibleName(tr("Browse"))
+        browse.setAutoDefault(False)
+        browse.clicked.connect(self.browse)
+        row.addWidget(self.folder)
+        row.addWidget(browse)
+        form.addRow(tr("Save in"), row)
+        self.chosen = False  # the person typed or picked a folder
+        self.folder.textEdited.connect(lambda _: setattr(self, "chosen", True))
+        self.category.currentIndexChanged.connect(self.category_changed)
+        form.addRow(tr("File name"), self.name)
+        facts = [size_text(extra.get("size", 0))]
+        if kind == "video":
+            quality = extra.get("quality", "")
+            facts.append(tr("Video quality") + ": " + (quality + "p" if quality.isdigit() else quality))
+        form.addRow("", QLabel("   ".join(f for f in facts if f)))
+        self.ask = QCheckBox(tr("Don't ask again"))
+        form.addRow("", self.ask)
+        form.addRow(self.buttons((tr("Start download"), lambda: self.go(False), QDialogButtonBox.AcceptRole),
+                                 (tr("Download later"), lambda: self.go(True), QDialogButtonBox.ActionRole),
+                                 (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
+
+    def usual_folder(self):
+        base = extras.site_rule(self.main.settings["sites"], self.url)[0] or self.main.settings["folder"]
+        label = self.category.currentData()
+        if self.main.settings["type_folders"] and base == self.main.settings["folder"] and label != "Other":
+            return os.path.join(base, label)
+        return base
+
+    def category_changed(self):
+        self.folder.setText(self.usual_folder())
+        self.chosen = self.main.settings["type_folders"]
+
+    def browse(self):
+        chosen = QFileDialog.getExistingDirectory(self, "", self.folder.text())
+        if chosen:
+            self.folder.setText(chosen)
+            self.chosen = True
+
+    def go(self, later):
+        extra = dict(self.extra)
+        extra.pop("size", None)
+        folder = self.folder.text().strip()
+        if self.chosen and folder:
+            extra["folder"] = folder
+        name = self.name.text().strip()
+        if name and name != self.suggested:
+            extra["filename"] = engine.safe_name(name)
+        if self.ask.isChecked():
+            self.main.settings["ask_before"] = False
+            self.main.save_settings()
+        item = self.main.downloads.add(self.url, self.kind, later, cookies=self.cookies, **extra)
+        if not later:
+            self.main.popup_progress(item)
+        self.accept()
+        return item
+
+
 class CompleteDialog(Dialog):
     def __init__(self, main, item):
         there = item["status"] == "Duplicate"  # nothing new: show what is on the computer
         title = tr("Already downloaded") if there else tr("Download finished")
         super().__init__(main, title + " - SI Downloader")
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         layout = QVBoxLayout(self)
         path = item.get("existing", "") if there else item["path"]
-        facts = [item["name"] or hidden(item["url"]), size_text(item["size"]), path]
-        for text in ([title] if there else []) + facts:
-            label = QLabel(text)
-            label.setTextFormat(Qt.PlainText)
-            label.setWordWrap(True)
-            layout.addWidget(label)
+        size = item["size"] or 0
+        texts = [title, f"{size_text(size)}  ({size} bytes)" if size else "", tr("Address")]
+        for text in texts[:2]:
+            layout.addWidget(QLabel(text))
+        layout.addWidget(QLabel(texts[2]))
+        layout.addWidget(fixed_line(hidden(item["url"])))
+        layout.addWidget(QLabel(tr("The file is saved as")))
+        layout.addWidget(fixed_line(path))
 
         def act(target):
             if target and os.path.exists(target):
                 open_path(target)
             self.accept()
 
-        layout.addWidget(self.buttons(
-            (tr("Open"), lambda: act(path), QDialogButtonBox.AcceptRole),
-            (tr("Open folder"), lambda: act(os.path.dirname(path) or main.settings["folder"]),
-             QDialogButtonBox.ActionRole),
-            (tr("Close"), self.reject, QDialogButtonBox.RejectRole)))
-        self.setMinimumWidth(420)
+        def open_with():
+            if os.path.exists(path):
+                subprocess.Popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", os.path.normpath(path)])
+            self.accept()
+
+        choices = [(tr("Open"), lambda: act(path), QDialogButtonBox.AcceptRole)]
+        if sys.platform == "win32":
+            choices.append((tr("Open with..."), open_with, QDialogButtonBox.ActionRole))
+        choices += [(tr("Open folder"), lambda: act(os.path.dirname(path) or main.settings["folder"]),
+                     QDialogButtonBox.ActionRole),
+                    (tr("Close"), self.reject, QDialogButtonBox.RejectRole)]
+        layout.addWidget(self.buttons(*choices))
+        if not there:
+            again = QCheckBox(tr("Don't show this dialog again"))
+
+            def never(on):
+                main.settings["show_complete"] = not on
+                main.save_settings()
+
+            again.toggled.connect(never)
+            layout.addWidget(again)
+        self.setMinimumWidth(480)
 
 
 class ChooseDialog(Dialog):
@@ -799,7 +913,7 @@ class MainWindow(QMainWindow):
         self.settings_file = os.path.join(self.data, "settings.json")
         settings = {"theme": "", "dark": False, "limit": 0, "parallel": 1, "folder": self.core.folder,
                     "connections": 8, "limit_active_only": False, "language": languages.system(), "hidden": [], "seed": 0,
-                    "quality": "1080", "show_progress": True, "show_complete": True, "queues": [],
+                    "quality": "1080", "show_progress": True, "show_complete": True, "ask_before": True, "queues": [],
                     "subtitles": "", "proxy": "", "type_folders": True, "auto_engine": True,
                     "clipboard": False, "in_order": False, "thumbnails": False, "watch": "", "sites": "", "feeds": ""}
         try:
@@ -1474,11 +1588,12 @@ class MainWindow(QMainWindow):
             self.closed(key)
         else:
             detail = dict(self.downloads.details.get(key) or {})
-            if item["kind"] == "file" and item["name"] and item["status"] != "Done":
+            if item["kind"] in ("file", "video") and item["name"] and item["status"] != "Done":
                 folder = item.get("folder") or extras.site_rule(self.settings["sites"], item["url"])[0] \
                     or self.settings["folder"]
                 detail["segments"] = extras.segments(
-                    [self.core.sorted_folder(folder, item["name"]), folder], item["name"])
+                    [self.core.sorted_folder(folder, item["name"]),
+                     self.core.sorted_folder(folder, "", item["kind"], item.get("quality", "")), folder], item["name"])
             window.show_item(item, status_text(item), detail)
 
     def announce_finished(self):
@@ -1658,22 +1773,31 @@ class MainWindow(QMainWindow):
         {"pause": downloads.stop, "resume": downloads.start, "remove": downloads.remove}[action](key)
         return {"ok": True}
 
+    def offer(self, url, kind, cookies, **extra):
+        """A download that came from the browser."""
+        if self.settings["ask_before"]:
+            dialog = InfoDialog(self, url, kind, cookies, extra)
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+            return
+        extra.pop("size", None)
+        self.popup_progress(self.downloads.add(url, kind, cookies=cookies, **extra))
+
     def handle(self, job):
         """One message from a download thread, the browser or another program."""
         downloads = self.downloads
         kind = job[0]
         if kind == "add":
             url, quality, playlist, lang, cookies, extra = (*job[1:], None, None, None)[:6]
-            self.popup_progress(downloads.add(url, "video", cookies=cookies, quality=quality,
-                                              playlist=playlist, lang=lang or "", **(extra or {})))
+            self.offer(url, "video", cookies, quality=quality, playlist=playlist, lang=lang or "", **(extra or {}))
         elif kind == "addtorrent":
             self.popup_progress(downloads.add(job[1], "torrent"))
         elif kind == "addfile":
-            url, referer, name, page, cookie = (*job[1:], "", "", "")[:5]
+            url, referer, name, page, cookie, size = (*job[1:], "", "", "", 0)[:6]
             if self.renewed(url, referer, name, cookie):
                 return
-            self.popup_progress(downloads.add(url, "file", referer=referer, filename=name, page=page,
-                                              cookies=cookie or None))
+            self.offer(url, "file", cookie or None, referer=referer, filename=name, page=page, size=size)
         elif kind == "api":
             try:
                 job[2].append(self.api(job[1]))

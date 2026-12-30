@@ -83,10 +83,10 @@ class _FtpBody:
         self.ftp.close()
 
 
-def _open(url, start=None, end=None, referer="", cookie=""):
+def _open(url, start=None, end=None, referer="", cookie="", extra=None):
     if is_ftp(url):
         return _FtpBody(url, start)
-    headers = {"User-Agent": AGENT, "Accept-Encoding": "identity"}
+    headers = {"User-Agent": AGENT, **(extra or {}), "Accept-Encoding": "identity"}
     if referer.startswith(("http://", "https://")):
         headers["Referer"] = referer
     if start is not None:
@@ -111,7 +111,7 @@ def safe_name(name):
     return stem[:150] + ext[:20] or "download"
 
 
-def probe(url, referer="", cookie="", tag=None):
+def probe(url, referer="", cookie="", tag=None, headers=None):
     """(name, size, resumable). Raises when the link is not a downloadable file."""
     if is_ftp(url):
         ftp, path = _login(url)
@@ -125,7 +125,7 @@ def probe(url, referer="", cookie="", tag=None):
         finally:
             ftp.close()
         return safe_name(path.rsplit("/", 1)[-1]), size, ranged and size > 0
-    with _open(url, 0, referer=referer, cookie=cookie) as r:
+    with _open(url, 0, referer=referer, cookie=cookie, extra=headers) as r:
         h = r.headers
         if tag is not None:  # changes when the file on the server is replaced
             tag.append((h.get("ETag") or "") + (h.get("Last-Modified") or ""))
@@ -139,20 +139,25 @@ def probe(url, referer="", cookie="", tag=None):
 
 
 def download(url, folder, progress, stopped, limit=lambda: 0, referer="",
-             detail=lambda rows: None, filename="", named=lambda name: None, cookie="", place=None):
-    """Saves url into folder and returns the path. limit() is bytes per second, 0 = none."""
+             detail=lambda rows: None, filename="", named=lambda name: None, cookie="", place=None,
+             headers=None, chunk=0, identity=""):
+    """Saves url into folder and returns the path. limit() is bytes per second, 0 = none.
+
+    chunk: the most to ask for in one request, for servers that slow down long ones.
+    identity: what a half done file is known by, when its address changes every time."""
     tag = []
-    name, size, ranged = probe(url, referer, cookie, tag)
+    name, size, ranged = probe(url, referer, cookie, tag, headers)
     tag = tag[0] if tag else ""
     if filename:
         name = safe_name(filename)
     if place:
         folder = place(name)
     os.makedirs(folder, exist_ok=True)
-    name, held = _claim(folder, name, url)
+    name, held = _claim(folder, name, identity or url)
     try:
         named(name)
-        return _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, referer, detail, cookie)
+        return _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, referer, detail, cookie,
+                      headers, chunk, identity or url)
     finally:
         with _name_lock:
             _names.discard(held)
@@ -188,7 +193,8 @@ def _mark_from_internet(path):
             pass  # drives such as FAT32 cannot hold the mark
 
 
-def _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, referer, detail, cookie):
+def _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, referer, detail, cookie,
+           headers, chunk, identity):
     parts = min(PARTS, 4) if is_ftp(url) else PARTS  # FTP servers allow few connections
     part, state = os.path.join(folder, name + ".sipart"), os.path.join(folder, name + ".sistate")
     todo = None
@@ -196,7 +202,7 @@ def _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, refer
         try:
             with open(state, encoding="utf-8") as f:
                 saved = json.load(f)
-            if saved["url"] == url and saved["size"] == size and saved.get("tag", tag) in (tag, ""):
+            if saved["url"] == identity and saved["size"] == size and saved.get("tag", tag) in (tag, ""):
                 todo = saved["todo"]
         except (OSError, ValueError, KeyError):
             pass
@@ -239,7 +245,15 @@ def _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, refer
             return piece
 
     def fetch(piece, line):
-        with _open(url, piece[0] if ranged else None, piece[1] if ranged else None, referer, cookie) as r, \
+        while True:
+            end = min(piece[1], piece[0] + chunk) if chunk and ranged else piece[1]
+            request(piece, line, end)
+            # the next request of this piece, unless it is complete or the server cut this one short
+            if not (chunk and ranged) or errors or stopped() or piece[0] >= piece[1] or piece[0] < end:
+                return
+
+    def request(piece, line, end):
+        with _open(url, piece[0] if ranged else None, end if ranged else None, referer, cookie, headers) as r, \
                 open(part, "r+b", buffering=0) as f:
             if ranged and r.status != 206:
                 raise OSError("Server stopped allowing parts")
@@ -300,7 +314,7 @@ def _fetch(url, folder, name, size, ranged, tag, progress, stopped, limit, refer
         with lock:
             left = [list(p) for p in busy + waiting if p[0] < p[1]]
         with open(state, "w", encoding="utf-8") as f:
-            json.dump({"url": url, "size": size, "todo": left, "tag": tag}, f)
+            json.dump({"url": identity, "size": size, "todo": left, "tag": tag}, f)
 
     threads = [threading.Thread(target=work, args=(line,), daemon=True) for line in lines]
     for t in threads:

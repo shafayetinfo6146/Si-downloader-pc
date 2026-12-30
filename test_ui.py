@@ -77,7 +77,7 @@ def shot(widget, name):
 
 samples = {
     "file": {"connections": reports[len(reports) // 2]},
-    "video": {"streams": [("video.f137.mp4", 3145728, 9437184, 524288, 12, "3/20")]},
+    "video": {"connections": reports[len(reports) // 2], "streams": [("video.f137.mp4", 3145728, 9437184, 524288, 12, "3/20")]},
     "torrent": {"files": [("pack/a.bin", 2097152, 1048576)], "peers": [("10.0.0.2:6881", "client", 0.5, 2048, 0)],
                 "trackers": [("udp://tracker.example:80", "OK")], "pieces": [True] * 500 + [False] * 700},
 }
@@ -318,11 +318,32 @@ open(there, "w").write("x")
 again = main.downloads.add("http://127.0.0.1:9/there.exe", "file", True)
 again.update(status="Duplicate", existing=there, name="there.exe")
 notice = ui.CompleteDialog(main, again)
-assert there in [w.text() for w in notice.findChildren(ui.QLabel)]
+assert there in [w.text() for w in notice.findChildren(ui.QLineEdit)]
 assert main.path_of(again["id"]) == there
 notice.close()
 main.downloads.remove(again["id"])
 assert os.path.exists(there)
+# a download from the browser asks where to and when, unless that is switched off
+main.settings["ask_before"] = True
+count = len(main.downloads.items)
+main.handle(("addfile", "http://127.0.0.1:9/asked.zip", "", "", "", "", 2048))
+asked = next(d for d in main.open_dialogs if isinstance(d, ui.InfoDialog))
+assert len(main.downloads.items) == count  # nothing yet
+assert asked.category.currentData() == "Compressed" and asked.name.text() == "asked.zip"
+assert asked.folder.text().endswith("Compressed")
+shot(asked, "info")
+queued = asked.go(True)
+assert queued["status"] == "Queued" and not queued.get("folder") and len(main.downloads.items) == count + 1
+main.downloads.remove(queued["id"])
+main.handle(("add", "http://127.0.0.1:9/watch", "720", False, "", None, {"name": "A video"}))
+asked = next(d for d in main.open_dialogs if isinstance(d, ui.InfoDialog) and d.isVisible())
+asked.folder.setText(os.path.join(box, "mine"))
+asked.chosen = True
+asked.ask.setChecked(True)
+queued = asked.go(True)
+assert queued["folder"] == os.path.join(box, "mine") and queued["quality"] == "720"
+assert not main.settings["ask_before"]
+main.downloads.remove(queued["id"])
 # right-to-left
 main.settings["language"] = "ar"
 main.save_settings()

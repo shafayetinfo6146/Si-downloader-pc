@@ -73,6 +73,11 @@ async function handle({stream, video, ...m}, sender) {
 let skipUntil = 0;  // Alt+click: the next download stays with the browser
 api.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.skip) { skipUntil = Date.now() + 15000; return; }
+  if (m.list) {
+    fetch("http://127.0.0.1:47615/", {method: "POST", body: JSON.stringify(m)})
+      .then(r => r.ok ? r.json() : null).then(reply, () => reply(null));
+    return true;
+  }
   handle(m, sender).then(reply);
   return true;
 });

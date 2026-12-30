@@ -36,7 +36,10 @@
   };
 
   const text = (name) => chrome.i18n.getMessage(name);
-  const style = "all:initial;background:#6d28d9;color:#fff;border-radius:6px;padding:7px 12px;font:bold 13px sans-serif;cursor:pointer;box-shadow:0 2px 8px #0008;text-align:center";
+  // a light bar over the video with a numbered list under it
+  const style = "all:initial;box-sizing:border-box;background:linear-gradient(#f4f8ff,#c9d9f2);color:#14213d;border:1px solid #7f9cc9;border-radius:3px;padding:5px 10px;font:bold 13px sans-serif;cursor:pointer;box-shadow:0 2px 8px #0006;text-align:center";
+  const line = "all:initial;display:block;box-sizing:border-box;width:100%;padding:5px 10px;font:12px sans-serif;color:#111;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+  const lists = new Map();  // video page -> what the app says it offers
   let host, main, menu, lang, row, video, offset = {x: 8, y: 8}, dragged = false, mouse = {x: -1, y: -1};
   const closed = new WeakSet();  // videos whose button was dismissed
   try { offset = JSON.parse(localStorage.getItem("si-offset2")) || offset; } catch {}
@@ -73,13 +76,13 @@
 
   function say(message) {
     main.textContent = message;
-    setTimeout(() => main.textContent = "⬇ " + text("button"), 3000);
+    setTimeout(() => main.textContent = "▶ " + text("button"), 3000);
   }
 
   function send(body) {
     menu.style.display = "none";
     try {
-      chrome.runtime.sendMessage({...body, lang: lang.value}, ok => say(ok ? "✓ " + text("added") : text("openShort")));
+      chrome.runtime.sendMessage({title: document.title, ...body, lang: lang.value}, ok => say(ok ? "✓ " + text("added") : text("openShort")));
     } catch { say(text("reload")); }  // the extension was updated while this page stayed open
   }
 
@@ -93,19 +96,56 @@
     send(src ? {url: src, quality} : {url: location.href, quality, stream: true});
   }
 
-  function fill() {
-    const choices = !site && direct(video) ? ["Download", "MP3"] : ["Best", "1080", "720", "480", "360", "240", "144", "MP3"];
-    if (menu.dataset.kind === choices.join()) return;
-    menu.dataset.kind = choices.join();
+  const megabytes = n => !n ? "" : n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GB" : (n / 1048576).toFixed(1) + " MB";
+
+  // rows: [{quality, name, detail}]
+  function show(rows, note) {
     menu.textContent = "";
-    if (choices.length > 2) menu.append(lang);
-    for (const q of choices) {
-      const b = document.createElement("button");
-      b.textContent = q === "Download" ? text("download") : q;
-      b.style.cssText = style;
-      b.onclick = () => choose(q);
-      menu.append(b);
+    if (rows.some(r => r.quality !== "Download")) menu.append(lang);
+    if (note) {
+      const wait = document.createElement("div");
+      wait.textContent = note;
+      wait.style.cssText = line + ";color:#667;cursor:default";
+      menu.append(wait);
     }
+    rows.forEach((r, n) => {
+      const b = document.createElement("button");
+      b.style.cssText = line;
+      b.textContent = `${n + 1}.  ${r.name}    ${r.detail}`;
+      b.setAttribute("aria-label", r.quality === "Download" ? text("download") : r.quality);
+      b.onmouseenter = () => b.style.background = "#cfe0fb";
+      b.onmouseleave = () => b.style.background = "transparent";
+      b.onclick = () => choose(r.quality);
+      menu.append(b);
+    });
+  }
+
+  function fill() {
+    const url = site ? permalink(video) : null;
+    const name = (document.title || "video").replace(/ - YouTube$/, "").slice(0, 40);
+    const row = (quality, detail, title = name) => ({quality, name: title, detail});
+    if (!site && direct(video)) {
+      menu.dataset.url = "";
+      return show([row("Download", text("download")), row("MP3", "MP3")]);
+    }
+    const standard = () => ["Best", "1080", "720", "480", "360", "240", "144", "MP3"].map(q =>
+      row(q, q === "MP3" ? "MP3" : q === "Best" ? "MP4 file, best quality" : `MP4 file, quality ${q}p`));
+    const real = got => got.list.map(f => row(f.quality, [
+      f.quality === "MP3" ? "MP3 file, sound only" : `MP4 file, quality ${f.label}p` +
+        (f.label >= 2160 ? " 4K" : f.label >= 720 ? " HD" : ""), megabytes(f.size)].filter(Boolean).join(", "),
+      got.title.slice(0, 40)));
+    menu.dataset.url = url || "";
+    if (url && lists.has(url)) return show(real(lists.get(url)));
+    show(standard(), url ? "…" : "");
+    if (!url) return;
+    try {
+      chrome.runtime.sendMessage({list: url}, got => {
+        if (got && got.list && got.list.length) lists.set(url, got);
+        if (menu.dataset.url !== url) return;  // another video by now
+        show(lists.has(url) ? real(lists.get(url)) : standard());
+        place();
+      });
+    } catch { show(standard()); }
   }
 
   function build() {
@@ -115,8 +155,9 @@
     const root = host.attachShadow({mode: "open"});  // the site's styles cannot reach inside
     row = document.createElement("div");
     row.style.cssText = "display:flex;gap:2px;justify-content:flex-end";
+    host.style.width = "max-content";
     main = document.createElement("button");
-    main.textContent = "⬇ " + text("button");
+    main.textContent = "▶ " + text("button");
     main.style.cssText = style;
     const x = document.createElement("button");
     x.textContent = "✕";
@@ -126,14 +167,15 @@
     x.onclick = () => { closed.add(video); menu.style.display = "none"; find(); };
     row.append(main, x);
     menu = document.createElement("div");
-    menu.style.cssText = "display:none;flex-direction:column;gap:2px;margin-top:3px;background:#1e1e2e;padding:4px;border-radius:6px";
+    menu.style.cssText = "display:none;flex-direction:column;margin-top:2px;background:#fff;border:1px solid #8a9bb5;box-shadow:0 4px 14px #0007;padding:3px 0;width:min(430px,80vw);max-height:min(360px,60vh);overflow-y:auto";
     lang = document.createElement("select");
     ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"].forEach(v => lang.add(new Option(v || text("audio"), v)));
     root.append(row, menu);
     main.onclick = () => {
       if (dragged) return;
-      fill();
-      menu.style.display = menu.style.display === "none" ? "flex" : "none";
+      const opening = menu.style.display === "none";
+      menu.style.display = opening ? "flex" : "none";
+      if (opening) fill();
       place();
     };
     main.onpointerdown = e => {

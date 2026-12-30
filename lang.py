@@ -25,6 +25,17 @@ TABLES["bn"].update({
     "Also delete the files from the PC": "পিসি থেকে ফাইলও মুছে ফেলো", "Check for updates": "আপডেট দেখুন",
     "This is the newest version.": "এটাই সবচেয়ে নতুন সংস্করণ।",
     "A newer version is ready. Open its page?": "নতুন সংস্করণ এসেছে। পাতাটা খুলব?",
+    "Download File Info": "ডাউনলোডের তথ্য", "Category": "ধরন", "Save in": "যে ফোল্ডারে থাকবে",
+    "The video's own title": "ভিডিওর নিজের নাম", "Don't ask again": "আর জিজ্ঞেস কোরো না",
+    "Start download": "ডাউনলোড শুরু", "Ask before a download from the browser starts":
+    "ব্রাউজার থেকে ডাউনলোড শুরুর আগে জিজ্ঞেস করো", "The file is saved as": "ফাইলটা আছে",
+    "Open with...": "যা দিয়ে খুলবে...", "Don't show this dialog again": "এই জানালা আর দেখিও না",
+    "Download status": "ডাউনলোডের অবস্থা", "Speed limiter": "স্পিড সীমা", "Options on completion": "শেষ হলে",
+    "File size": "ফাইলের আকার", "Resume capability": "থামিয়ে আবার চালানো যাবে", "Yes": "হ্যাঁ",
+    "Exit SI Downloader when done": "শেষ হলে SI Downloader বন্ধ করো", "<< Hide details": "<< বিস্তারিত লুকাও",
+    "Show details >>": "বিস্তারিত দেখাও >>", "Pause": "থামাও",
+    "Start positions and download progress by connections": "প্রতিটি কানেকশন কোথা থেকে কতটা নামিয়েছে",
+    "Receiving data...": "ডেটা আসছে...", "Connecting...": "সংযোগ হচ্ছে...",
 })
 
 

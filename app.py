@@ -1,7 +1,7 @@
 import datetime, hashlib, hmac, json, os, queue, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-import engine, extras, manager, paths, torrent, updates, vault
+import engine, extras, fast, manager, paths, torrent, updates, vault
 yt_dlp = updates.load_engine()  # the newest video engine we have
 vault.DIR = paths.VAULT
 
@@ -10,7 +10,7 @@ os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")  # ffmpeg, d
 if sys.platform == "darwin":  # programs started from Finder do not see Homebrew's folders
     os.environ["PATH"] += os.pathsep + "/opt/homebrew/bin" + os.pathsep + "/usr/local/bin"
 PORT = paths.PORT
-QUALITY = ["Best", "1080", "720", "480", "360", "240", "144", "MP3"]
+QUALITY = ["Best", "2160", "1440", "1080", "720", "480", "360", "240", "144", "MP3"]
 LANGS = ["", "bn", "en", "hi", "ur", "ar", "es", "fr", "ja", "ko"]  # "" = the video's own audio
 EXT_DIR = paths.EXTENSION
 HISTORY = os.path.join(paths.DATA, "history.json")
@@ -32,7 +32,7 @@ FILE_LINK = re.compile(r"\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|dmg|pkg|exe
                        r"jpe?g|png|gif|webp|bmp|svg|heic)($|\?)", re.I)
 STREAM = re.compile(r"\.(m3u8|mpd)($|\?|#)", re.I)
 MEDIA = re.compile(r"\.(mp4|webm|mkv|mov|m4v|ogv)$", re.I)
-RETRY = re.compile(r"timed out|Connection (reset|refused|aborted)|Temporary failure|HTTP Error (408|429|50\d)|Remote end closed", re.I)
+RETRY = re.compile(r"timed out|closed early|Download incomplete|Connection (reset|refused|aborted)|Temporary failure|HTTP Error (408|429|50\d)|Remote end closed", re.I)
 jobs, slots, cancelled = queue.Queue(), threading.Semaphore(8), set()
 folder = paths.DOWNLOADS
 
@@ -329,6 +329,9 @@ def worker(key, url, quality, playlist, target, lang="", cookies=None, at=None, 
                 try:
                     with yt_dlp.YoutubeDL(o) as y:
                         live["params"] = getattr(y, "params", {})
+                        fast.speed_up(y, hook, lambda: key in cancelled, lambda: cap(key),
+                                      lambda rows: tell(key, {"connections": rows}),
+                                      yt_dlp.utils.DownloadCancelled)
                         y.download([url])
                     break
                 except yt_dlp.utils.DownloadCancelled:
@@ -483,6 +486,24 @@ def torrent_worker(key, source, target, ask=True):
         jobs.put(("update", key, None, state))
 
 
+listed = {}  # address -> (when, answer): a menu opened twice does not ask the site twice
+
+
+def listing(url):
+    """What a video page offers, for the menu of the browser button."""
+    known = listed.get(url)
+    if known and time.time() - known[0] < 600:
+        return known[1]
+    o = {"quiet": True, "logger": Quiet(), "noplaylist": True}
+    if engine.PROXY[0]:
+        o["proxy"] = engine.PROXY[0]
+    with yt_dlp.YoutubeDL(o) as y:
+        info = y.extract_info(url, download=False)
+    answer = {"title": str(info.get("title") or "video"), "list": fast.choices(info)}
+    listed[url] = time.time(), answer
+    return answer
+
+
 class Server(ThreadingHTTPServer):
     # Windows would let a second copy bind the same port with address reuse on
     allow_reuse_address = False
@@ -529,6 +550,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def answer(self, result):
+        body = json.dumps(result).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         if self.path == "/api":
             return self.api()
@@ -540,6 +569,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 size = int(self.headers.get("Content-Length", 0))
                 data = json.loads(self.rfile.read(min(size, 500000)))
+                if data.get("list"):
+                    return self.answer(listing(str(data["list"]))
+                                       if str(data["list"]).startswith(("http://", "https://")) else {})
                 url, q = str(data["url"]), data.get("quality", "Best")
                 lang = data.get("lang", "")
                 ok = url.startswith(("http://", "https://", "ftp://", "ftps://", "magnet:?")) and q in QUALITY and lang in LANGS
@@ -557,7 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                     ok = not (size > 0 and found[1] > 0 and size != found[1])
                     if ok:
                         jobs.put(("addfile", url, referer, str(data.get("name", ""))[:150],
-                                  str(data.get("page", "")), cookie))
+                                  str(data.get("page", "")), cookie, found[1]))
                 elif ok:
                     extra = {}
                     page, name = str(data.get("page", "")), str(data.get("name", ""))[:80]
@@ -565,6 +597,9 @@ class Handler(BaseHTTPRequestHandler):
                         # a stream the browser saw on that page: named after it, and still unique
                         mark = hashlib.sha1(urlsplit(url).path.encode()).hexdigest()[:6]
                         extra = {"referer": page, "filename": f"{name or 'video'} [{mark}]"}
+                    title = str(data.get("title", ""))[:120]
+                    if title:  # shown until the real name is known
+                        extra["name"] = title
                     jobs.put(("add", url, q, bool(data.get("playlist")), lang,
                               data.get("cookies") or None, extra))
             except Exception:

@@ -24,6 +24,11 @@ os.makedirs("site", exist_ok=True)
 app = None
 try:
     subprocess.run(["out/SI-Downloader-Setup.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES"], check=True, timeout=300)
+    # no person is there to answer "start this download?"; test_ui.py checks that window
+    data = os.path.join(os.environ["APPDATA"], "SI Downloader")
+    os.makedirs(data, exist_ok=True)
+    with open(os.path.join(data, "settings.json"), "w", encoding="utf-8") as f:
+        f.write('{"ask_before": false}')
     root = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "SI Downloader")
     check("ইনস্টল হয়েছে", os.path.exists(os.path.join(root, "SIDownloader.exe")))
     app = subprocess.Popen([os.path.join(root, "SIDownloader.exe")])

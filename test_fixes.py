@@ -182,5 +182,53 @@ extras.count(store + "n", "Video", 5)
 assert list(extras.totals(store + "n").values()) == [{"Video": [2, 15]}]
 open(os.path.join(box, "r.bin.sistate"), "w").write('{"url": "old", "size": 1, "todo": []}')
 assert extras.renew([box], "r.bin", "old", "new") and '"new"' in open(os.path.join(box, "r.bin.sistate")).read()
+# the video engine's files come over several connections, a chunk at a time
+import fast
+asked = []
+get = Web.do_GET
+def counting(self):
+    asked.append((self.headers.get("Range"), self.headers.get("X-Probe")))
+    get(self)
+Web.do_GET = counting
+files["/big.mp4"] = os.urandom(5 * 1048576)
+fast.CHUNK = 1 << 20
+given = []
+class Engine:
+    cookiejar = None
+    def dl(self, name, info, subtitle=False, test=False):
+        given.append(name)
+        return True, True
+y, steps = Engine(), []
+fast.speed_up(y, steps.append, lambda: False, lambda: 0, lambda rows: None, KeyboardInterrupt)
+target = os.path.join(box, "fast", "Title [x].f137.mp4")
+os.makedirs(os.path.dirname(target))
+info = {"url": base + "/big.mp4", "protocol": "http", "http_headers": {"X-Probe": "1"}, "id": "x", "format_id": "137"}
+assert y.dl(target, info) == (True, True) and not given
+assert open(target, "rb").read() == files["/big.mp4"] and steps[-1]["filename"] == target
+assert len(asked) > 8 and all(header == "1" for _, header in asked), asked
+assert not os.path.exists(target + ".sipart")
+y.dl(os.path.join(box, "s.vtt"), info, subtitle=True)
+y.dl(os.path.join(box, "s.m3u8"), {**info, "protocol": "m3u8_native"})
+assert len(given) == 2
+# and the real video engine really goes through it
+if hasattr(app.yt_dlp, "YoutubeDL"):
+    fetched, plain_download = [], engine.download
+    engine.download = lambda *a, **k: fetched.append(a[0]) or plain_download(*a, **k)
+    app.worker("real", base + "/big.mp4", "Best", False, os.path.join(box, "real"), referer=base + "/page")
+    engine.download = plain_download
+    assert fetched and any(open(os.path.join(box, "real", n), "rb").read() == files["/big.mp4"]
+                           for n in os.listdir(os.path.join(box, "real"))), fetched
+# the menu lists what the video really has
+formats = [{"vcodec": "none", "acodec": "mp4a", "ext": "m4a", "abr": 128, "filesize": 10},
+           {"vcodec": "vp9", "acodec": "none", "height": 2160, "width": 3840, "filesize": 400},
+           {"vcodec": "avc1", "acodec": "none", "height": 1080, "width": 1920, "filesize": 100},
+           {"vcodec": "vp9", "acodec": "none", "height": 1080, "width": 1920, "filesize": 90},
+           {"vcodec": "avc1", "acodec": "mp4a", "height": 360, "width": 640, "filesize": 20}]
+got = fast.choices({"formats": formats})
+assert [(c["quality"], c["label"], c["size"]) for c in got] == \
+    [("2160", 2160, 410), ("1080", 1080, 110), ("360", 360, 20), ("MP3", 0, 10)], got
+tall = fast.choices({"formats": [{"vcodec": "avc1", "height": 1920, "width": 1080}]})
+assert (tall[0]["quality"], tall[0]["label"]) == ("2160", 1080), tall
+assert all(c["quality"] in app.QUALITY for c in got) and fast.choices({}) == []
 web.shutdown()
 print("fixes ok")
