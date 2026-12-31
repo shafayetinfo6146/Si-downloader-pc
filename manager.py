@@ -90,7 +90,7 @@ class Manager:
             return
         self.count += 1
         item["run"] = run = f"{key}#{self.count}"  # a fresh key, so an old cancel cannot hit it
-        item.update(status="Waiting", note="")
+        item.update(status="Waiting", note="", last=time.strftime("%d %b %H:%M"))
         self.details.pop(key, None)
         self.runs[run] = item
         self._start(run, item, self.cookies.get(key))

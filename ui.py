@@ -1,20 +1,24 @@
 """The main window (Qt, so that screen readers such as Narrator and NVDA can read it)."""
 import datetime, hashlib, json, os, platform, re, shutil, subprocess, sys, threading, time, urllib.parse
 import urllib.request, webbrowser, zipfile
-from PySide6.QtCore import Qt, QSize, QTimer
+from PySide6.QtCore import QByteArray, Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPalette
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHeaderView,
+    QTabWidget, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHeaderView,
     QHBoxLayout, QInputDialog, QPlainTextEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-    QPushButton, QSplitter, QStyle, QStyledItemDelegate, QStyleOptionProgressBar, QSystemTrayIcon, QToolBar,
+    QPushButton, QSplitter, QSystemTrayIcon, QToolBar, QToolButton,
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QSizePolicy)
-import engine, extras, icons, manager, paths, progress, schedule, tray, updates, vault
+import engine, extras, icons, look, manager, paths, progress, schedule, tray, updates, vault
 import lang as languages
 from lang import tr
 from progress import hidden, size_text
 
-COLUMNS = [("name", "File name", 250), ("q", "Q", 34), ("size", "Size", 80), ("status", "Status", 170),
-           ("eta", "Time left", 80), ("rate", "Transfer rate", 100), ("added", "Added", 100)]
+COLUMNS = [("name", "File name", 280), ("q", "Q", 34), ("size", "Size", 85), ("status", "Status", 110),
+           ("eta", "Time left", 80), ("rate", "Transfer rate", 100), ("added", "Last try date", 100),
+           ("description", "Description", 150)]
+TOOLBAR = ["add", "resume", "stop", "stop_all", "delete", "clean", "options", "scheduler", "start_queue",
+           "stop_queue", "add_torrent", "vault"]
+SIDE_ORDER = ["Compressed", "Documents", "Music", "Programs", "Video", "Torrents", "Other"]
 AFTER_NAMES = {"nothing": "Nothing", "shutdown": "Shut down", "sleep": "Sleep", "hibernate": "Hibernate",
                "exit": "Exit"}
 THEMES = ["Same as Windows", "Light", "Dark"]
@@ -38,8 +42,8 @@ def status_text(item):
         return tr("Failed") + ": " + item["note"]
     if item["status"] == "Duplicate":
         return tr("Already downloaded")
-    if item["status"] == "Done" and item["note"]:
-        return tr("Done") + " " + item["note"]
+    if item["status"] == "Done":
+        return (tr("Complete") + " " + item["note"]).strip()
     return tr(item["status"])
 
 
@@ -127,13 +131,13 @@ def delete_download(folder, item):
 
 def palette(dark):
     window, base, text, button = ("#1e1e2e", "#27273a", "#eeeeee", "#2f2f45") if dark else \
-        ("#f5f5f8", "#ffffff", "#14141a", "#ececf2")
+        ("#f0f0f0", "#ffffff", "#111111", "#f0f0f0")
     p = QPalette()
     for role, colour in [(QPalette.Window, window), (QPalette.Base, base), (QPalette.AlternateBase, window),
                          (QPalette.Button, button), (QPalette.Text, text), (QPalette.WindowText, text),
                          (QPalette.ButtonText, text), (QPalette.ToolTipBase, base), (QPalette.ToolTipText, text),
-                         (QPalette.Highlight, "#6d28d9"), (QPalette.HighlightedText, "#ffffff"),
-                         (QPalette.Link, "#8b5cf6"), (QPalette.PlaceholderText, "#888899")]:
+                         (QPalette.Highlight, "#2f6fd0"), (QPalette.HighlightedText, "#ffffff"),
+                         (QPalette.Link, "#2f6fd0"), (QPalette.PlaceholderText, "#888899")]:
         p.setColor(role, QColor(colour))
     for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
         p.setColor(QPalette.Disabled, role, QColor("#77778a"))
@@ -149,22 +153,6 @@ class Row(QTreeWidgetItem):
         if mine is None or theirs is None:
             return self.text(column).lower() < other.text(column).lower()
         return mine < theirs
-
-
-class StatusBar(QStyledItemDelegate):
-    """Draws a progress bar behind "45%"; the text itself stays readable to screen readers."""
-
-    def paint(self, painter, option, index):
-        value = index.data(PERCENT)
-        if value is None:
-            return super().paint(painter, option, index)
-        bar = QStyleOptionProgressBar()
-        bar.rect = option.rect.adjusted(2, 3, -2, -3)
-        bar.minimum, bar.maximum, bar.progress = 0, 100, value
-        bar.text, bar.textVisible, bar.textAlignment = index.data(), True, Qt.AlignCenter
-        bar.state = QStyle.State_Enabled | QStyle.State_Horizontal
-        bar.palette = option.palette
-        QApplication.style().drawControl(QStyle.CE_ProgressBar, bar, painter)
 
 
 class Dialog(QDialog):
@@ -192,7 +180,7 @@ class Dialog(QDialog):
 
 class AddDialog(Dialog):
     def __init__(self, main, address=""):
-        super().__init__(main, tr("Add URL"))
+        super().__init__(main, tr("Enter new address to download"))
         self.main, core, settings = main, main.core, main.settings
         form = QFormLayout(self)
         self.link = QLineEdit(address)
@@ -288,79 +276,101 @@ class ManyDialog(Dialog):
 
 
 class OptionsDialog(Dialog):
-    def __init__(self, main):
+    TABS = ["General", "Save to", "Downloads", "Connection", "Proxy", "Torrent", "Sounds"]
+
+    def __init__(self, main, tab="General"):
         super().__init__(main, tr("Options"))
         self.main, settings = main, main.settings
-        form = QFormLayout(self)
-        self.entries = {}
-        for key, label in [("folder", "Save to"), ("limit", "Speed limit KB/s (0 = none)"),
-                           ("connections", "Connections per file (1-16)"), ("parallel", "Queue: files at once (1-8)"),
-                           ("seed", "Torrent: share for minutes after finishing"),
-                           ("proxy", "Proxy (empty = the system's)")]:
+        layout = QVBoxLayout(self)
+        self.book = QTabWidget()
+        layout.addWidget(self.book)
+        forms = {}
+        for name in self.TABS:
+            page = QWidget()
+            forms[name] = QFormLayout(page)
+            self.book.addTab(page, tr(name))
+        self.entries, self.texts, self.checks = {}, {}, {}
+
+        def entry(tab, key, label):
             self.entries[key] = QLineEdit(str(settings[key]))
-            if key == "folder":
-                self.entries[key].setMinimumWidth(320)
-                browse = QPushButton(tr("Browse"))
-                browse.setAutoDefault(False)
-                browse.clicked.connect(lambda _=False: self.browse())
-                row = QHBoxLayout()
-                row.addWidget(self.entries[key])
-                row.addWidget(browse)
-                caption = QLabel(tr(label))
-                caption.setBuddy(self.entries[key])
-                form.addRow(caption, row)
-            else:
-                form.addRow(tr(label), self.entries[key])
-        self.quality = QComboBox()
-        self.quality.addItems(main.core.QUALITY)
-        self.quality.setCurrentText(settings["quality"])
-        form.addRow(tr("Default video quality"), self.quality)
-        self.subtitles = QComboBox()
-        for code in main.core.LANGS:
-            self.subtitles.addItem(code or tr("None"), code)
-        self.subtitles.setCurrentIndex(max(self.subtitles.findData(settings["subtitles"]), 0))
-        form.addRow(tr("Subtitles for videos"), self.subtitles)
-        self.entries["watch"] = QLineEdit(settings["watch"])
-        form.addRow(tr("Add .torrent files from this folder"), self.entries["watch"])
-        self.texts = {}
-        for key, label in [("sites", "Site rules: domain | folder | KB/s"),
-                           ("feeds", "Torrent feeds (RSS): address words")]:
+            forms[tab].addRow(tr(label), self.entries[key])
+
+        def check(tab, key, label, value=None):
+            self.checks[key] = QCheckBox(tr(label))
+            self.checks[key].setChecked(bool(settings[key] if value is None else value))
+            forms[tab].addRow(self.checks[key])
+
+        def text(tab, key, label):
             self.texts[key] = QPlainTextEdit(settings[key])
             self.texts[key].setTabChangesFocus(True)
             self.texts[key].setLineWrapMode(QPlainTextEdit.NoWrap)
-            self.texts[key].setMaximumHeight(60)
-            form.addRow(tr(label), self.texts[key])
-        self.checks = {}
-        for key, label, value in [("boot", "Start with Windows", schedule.autostart()),
-                                  ("limit_active_only", "Limit speed only while I use the PC",
-                                   settings["limit_active_only"]),
-                                  ("show_progress", "Show a progress window when a download starts",
-                                   settings["show_progress"]),
-                                  ("show_complete", "Tell me when a download finishes", settings["show_complete"]),
-                                  ("ask_before", "Ask before a download from the browser starts",
-                                   settings["ask_before"]),
-                                  ("type_folders", "Sort into Video, Music, ... folders", settings["type_folders"]),
-                                  ("auto_engine", "Update the video engine every week", settings["auto_engine"]),
-                                  ("clipboard", "Offer to download copied links", settings["clipboard"]),
-                                  ("in_order", "Torrent: download in order (to watch early)",
-                                   settings["in_order"]),
-                                  ("thumbnails", "Save the video's picture too", settings["thumbnails"])]:
-            self.checks[key] = QCheckBox(tr(label))
-            self.checks[key].setChecked(bool(value))
-            form.addRow("", self.checks[key])
+            self.texts[key].setMaximumHeight(90)
+            caption = QLabel(tr(label))
+            caption.setBuddy(self.texts[key])
+            forms[tab].addRow(caption)
+            forms[tab].addRow(self.texts[key])
+
+        check("General", "boot", "Start with Windows", schedule.autostart())
+        check("General", "clipboard", "Offer to download copied links")
+        check("General", "auto_engine", "Update the video engine every week")
         self.theme = QComboBox()
         for name in THEMES:
             self.theme.addItem(tr(name), name)
         self.theme.setCurrentIndex(self.theme.findData(settings["theme"]))
-        form.addRow(tr("Theme"), self.theme)
+        forms["General"].addRow(tr("Theme"), self.theme)
         self.language = QComboBox()
         for code, name in languages.NAMES.items():
             self.language.addItem(name, code)
         self.language.setCurrentIndex(self.language.findData(settings["language"]))
-        form.addRow(tr("Language (after restart)"), self.language)
-        form.addRow(self.buttons((tr("OK"), self.apply, QDialogButtonBox.AcceptRole),
-                                 (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
-        self.entries["folder"].setFocus()
+        forms["General"].addRow(tr("Language (after restart)"), self.language)
+
+        self.entries["folder"] = QLineEdit(settings["folder"])
+        self.entries["folder"].setMinimumWidth(320)
+        browse = QPushButton(tr("Browse"))
+        browse.setAutoDefault(False)
+        browse.clicked.connect(lambda _=False: self.browse())
+        row = QHBoxLayout()
+        row.addWidget(self.entries["folder"])
+        row.addWidget(browse)
+        caption = QLabel(tr("Save to"))
+        caption.setBuddy(self.entries["folder"])
+        forms["Save to"].addRow(caption, row)
+        check("Save to", "type_folders", "Sort into Video, Music, ... folders")
+        check("Save to", "thumbnails", "Save the video's picture too")
+        entry("Save to", "watch", "Add .torrent files from this folder")
+
+        check("Downloads", "show_progress", "Show a progress window when a download starts")
+        check("Downloads", "show_complete", "Tell me when a download finishes")
+        check("Downloads", "ask_before", "Ask before a download from the browser starts")
+        self.quality = QComboBox()
+        self.quality.addItems(main.core.QUALITY)
+        self.quality.setCurrentText(settings["quality"])
+        forms["Downloads"].addRow(tr("Default video quality"), self.quality)
+        self.subtitles = QComboBox()
+        for code in main.core.LANGS:
+            self.subtitles.addItem(code or tr("None"), code)
+        self.subtitles.setCurrentIndex(max(self.subtitles.findData(settings["subtitles"]), 0))
+        forms["Downloads"].addRow(tr("Subtitles for videos"), self.subtitles)
+
+        entry("Connection", "connections", "Connections per file (1-16)")
+        entry("Connection", "parallel", "Queue: files at once (1-8)")
+        entry("Connection", "limit", "Speed limit KB/s (0 = none)")
+        check("Connection", "limit_active_only", "Limit speed only while I use the PC")
+        text("Connection", "sites", "Site rules: domain | folder | KB/s")
+
+        entry("Proxy", "proxy", "Proxy (empty = the system's)")
+
+        entry("Torrent", "seed", "Torrent: share for minutes after finishing")
+        check("Torrent", "in_order", "Torrent: download in order (to watch early)")
+        text("Torrent", "feeds", "Torrent feeds (RSS): address words")
+
+        check("Sounds", "sound_done", "A sound when a download finishes")
+        check("Sounds", "sound_failed", "A sound when a download fails")
+
+        self.book.setCurrentIndex(self.TABS.index(tab))
+        layout.addWidget(self.buttons((tr("OK"), self.apply, QDialogButtonBox.AcceptRole),
+                                      (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
+        self.resize(520, 400)
 
     def browse(self):
         chosen = QFileDialog.getExistingDirectory(self, "", self.entries["folder"].text())
@@ -378,6 +388,8 @@ class OptionsDialog(Dialog):
         proxy = self.entries["proxy"].text().strip()
         if proxy and "://" not in proxy:
             proxy = "http://" + proxy
+        if int(numbers["limit"]):
+            settings["limit_saved"] = int(numbers["limit"])
         settings.update({k: t.toPlainText().strip() for k, t in self.texts.items()},
                         watch=self.entries["watch"].text().strip())
         settings.update(folder=self.entries["folder"].text().strip() or settings["folder"], proxy=proxy,
@@ -399,14 +411,34 @@ class SchedulerDialog(Dialog):
         queue = main.queue_named(name)
         super().__init__(main, f"{tr('Scheduler')} - {tr(queue['name'])}")
         self.main, self.name = main, queue["name"]
-        layout = QGridLayout(self)
-        self.pick = QComboBox()
+        outer = QGridLayout(self)
+        self.pick = QListWidget()
         for q in main.settings["queues"]:
-            self.pick.addItem(tr(q["name"]), q["name"])
+            QListWidgetItem(icons.icon("start_queue"), tr(q["name"]), self.pick).setData(KEY, q["name"])
         self.pick.setAccessibleName(tr("Queue"))
+        self.pick.setMaximumWidth(180)
+        outer.addWidget(self.pick, 0, 0)
+        book = QTabWidget()
+        outer.addWidget(book, 0, 1)
+        page = QWidget()
+        layout = QGridLayout(page)
+        book.addTab(page, tr("Schedule"))
+        files = QWidget()
+        inside = QVBoxLayout(files)
+        self.files = QListWidget()
+        self.files.setAccessibleName(tr("Files in the queue"))
+        inside.addWidget(self.files)
+        row = QHBoxLayout()
+        for label, step in (("Move up", -1), ("Move down", 1)):
+            button = QPushButton(tr(label))
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _=False, step=step: self.move_file(step))
+            row.addWidget(button)
+        row.addStretch()
+        inside.addLayout(row)
+        book.addTab(files, tr("Files in the queue"))
         self.on = QCheckBox(tr("Use the schedule"))
         layout.addWidget(self.on, 0, 0)
-        layout.addWidget(self.pick, 0, 1)
         self.entries = {}
         for row, (key, label) in enumerate([("start", "Start download at (HH:MM)"),
                                             ("stop", "Stop download at (empty = never)"),
@@ -436,16 +468,20 @@ class SchedulerDialog(Dialog):
             caption.setBuddy(widget)
             layout.addWidget(caption, row, 0)
             layout.addWidget(widget, row, 1)
-        layout.addWidget(self.buttons((tr("Apply"), self.apply, QDialogButtonBox.AcceptRole),
-                                      (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)), 7, 0, 1, 2)
+        outer.addWidget(self.buttons((tr("Apply"), self.apply, QDialogButtonBox.AcceptRole),
+                                      (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)), 1, 0, 1, 2)
         self.load(self.name)
-        self.pick.currentIndexChanged.connect(lambda _=0: self.load(self.pick.currentData()))
+        self.pick.currentRowChanged.connect(
+            lambda n: n >= 0 and self.load(self.pick.item(n).data(KEY)))
 
     def load(self, name):
         queue = self.main.queue_named(name)
         self.name, s = queue["name"], queue["schedule"]
         self.setWindowTitle(f"{tr('Scheduler')} - {tr(self.name)}")
-        self.pick.setCurrentIndex(self.pick.findData(self.name))
+        for n in range(self.pick.count()):
+            if self.pick.item(n).data(KEY) == self.name:
+                self.pick.setCurrentRow(n)
+        self.show_files()
         self.on.setChecked(s["on"])
         for key, entry in self.entries.items():
             entry.setText(s[key] or (datetime.date.today().isoformat() if key == "date" else ""))
@@ -454,6 +490,29 @@ class SchedulerDialog(Dialog):
             box.setChecked(n in s["days"])
         self.after.setCurrentIndex(self.after.findData(s["after"]))
         self.at_once.setText(str(queue["parallel"]))
+
+    def show_files(self, chosen=None):
+        self.files.clear()
+        for item in self.main.downloads.items:
+            if item["queued"] and manager.queue_of(item) == self.name:
+                row = QListWidgetItem(item["name"] or hidden(item["url"]), self.files)
+                row.setData(KEY, item["id"])
+                if item["id"] == chosen:
+                    self.files.setCurrentItem(row)
+
+    def move_file(self, step):
+        row = self.files.currentItem()
+        if not row:
+            return
+        key, ids = row.data(KEY), [self.files.item(n).data(KEY) for n in range(self.files.count())]
+        place = ids.index(key) + step
+        if 0 <= place < len(ids):
+            # past the downloads of other queues that lie between them
+            every = [i["id"] for i in self.main.downloads.items]
+            for _ in range(abs(every.index(ids[place]) - every.index(key))):
+                self.main.downloads.move(key, step)
+            self.show_files(key)
+            self.main.refresh()
 
     def apply(self):
         number = self.at_once.text().strip()
@@ -509,6 +568,8 @@ class PropertiesDialog(Dialog):
         self.address = QLineEdit(item["url"])
         self.address.setReadOnly(item["run"] is not None or item["status"] == "Done")
         form.addRow(tr("Address"), self.address)
+        self.description = QLineEdit(item.get("description", ""))
+        form.addRow(tr("Description"), self.description)
         self.mirrors = QLineEdit(" ".join(item.get("mirrors", [])))
         self.mirrors.setReadOnly(self.address.isReadOnly())
         if item["kind"] == "file":
@@ -524,6 +585,10 @@ class PropertiesDialog(Dialog):
 
     def apply(self):
         item, url = self.main.downloads.get(self.key), self.address.text().strip()
+        if item and self.description.text().strip() != item.get("description", ""):
+            item["description"] = self.description.text().strip()
+            self.main.downloads.save()
+            self.main.refresh()
         new = self.rename.text().strip() if self.rename else ""
         if item and new and new != item["name"]:
             old, path = item["path"], os.path.join(os.path.dirname(item["path"]), engine.safe_name(new))
@@ -594,10 +659,14 @@ class InfoDialog(Dialog):
         row.addWidget(self.folder)
         row.addWidget(browse)
         form.addRow(tr("Save in"), row)
-        self.chosen = False  # the person typed or picked a folder
+        self.remember = QCheckBox(tr("Remember this folder for this category"))
+        form.addRow("", self.remember)
+        self.chosen = self.category.currentData() in main.settings["category_folders"]
         self.folder.textEdited.connect(lambda _: setattr(self, "chosen", True))
         self.category.currentIndexChanged.connect(self.category_changed)
         form.addRow(tr("File name"), self.name)
+        self.description = QLineEdit()
+        form.addRow(tr("Description"), self.description)
         facts = [size_text(extra.get("size", 0))]
         if kind == "video":
             quality = extra.get("quality", "")
@@ -605,13 +674,15 @@ class InfoDialog(Dialog):
         form.addRow("", QLabel("   ".join(f for f in facts if f)))
         self.ask = QCheckBox(tr("Don't ask again"))
         form.addRow("", self.ask)
-        form.addRow(self.buttons((tr("Start download"), lambda: self.go(False), QDialogButtonBox.AcceptRole),
+        form.addRow(self.buttons((tr("Start download"), lambda: self.go(False), QDialogButtonBox.ActionRole),
                                  (tr("Download later"), lambda: self.go(True), QDialogButtonBox.ActionRole),
                                  (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
 
     def usual_folder(self):
         base = extras.site_rule(self.main.settings["sites"], self.url)[0] or self.main.settings["folder"]
         label = self.category.currentData()
+        if label in self.main.settings["category_folders"]:
+            return self.main.settings["category_folders"][label]
         if self.main.settings["type_folders"] and base == self.main.settings["folder"] and label != "Other":
             return os.path.join(base, label)
         return base
@@ -638,6 +709,11 @@ class InfoDialog(Dialog):
         if self.ask.isChecked():
             self.main.settings["ask_before"] = False
             self.main.save_settings()
+        if self.remember.isChecked() and folder:
+            self.main.settings["category_folders"][self.category.currentData()] = folder
+            self.main.save_settings()
+        if self.description.text().strip():
+            extra["description"] = self.description.text().strip()
         item = self.main.downloads.add(self.url, self.kind, later, cookies=self.cookies, **extra)
         if not later:
             self.main.popup_progress(item)
@@ -689,6 +765,34 @@ class CompleteDialog(Dialog):
             again.toggled.connect(never)
             layout.addWidget(again)
         self.setMinimumWidth(480)
+
+
+class ColumnsDialog(Dialog):
+    def __init__(self, main):
+        super().__init__(main, tr("Columns"))
+        header = main.table.header()
+        order = sorted(range(len(COLUMNS)), key=header.visualIndex)
+        self.rows = look.Arrange([(COLUMNS[n][0], tr(COLUMNS[n][1]), not main.table.isColumnHidden(n))
+                                  for n in order])
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.rows)
+        layout.addWidget(self.buttons(
+            (tr("OK"), lambda: (main.set_columns(self.rows.result()), self.accept()), QDialogButtonBox.AcceptRole),
+            (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
+
+
+class ToolbarDialog(Dialog):
+    def __init__(self, main):
+        super().__init__(main, tr("Customize toolbar..."))
+        chosen = main.settings["toolbar"] or TOOLBAR
+        order = [n for n in chosen if n in TOOLBAR] + [n for n in TOOLBAR if n not in chosen]
+        self.rows = look.Arrange([(n, main.acts[n].text(), n in chosen) for n in order])
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.rows)
+        layout.addWidget(self.buttons(
+            (tr("OK"), lambda: (main.set_toolbar(self.rows.result()), self.accept()), QDialogButtonBox.AcceptRole),
+            (tr("Cancel"), self.reject, QDialogButtonBox.RejectRole)))
+        self.resize(360, 420)
 
 
 class ChooseDialog(Dialog):
@@ -800,6 +904,7 @@ class MainWindow(QMainWindow):
         self.core, self.data = core, os.path.dirname(core.HISTORY)
         self.open_dialogs, self.windows, self.before = set(), {}, {}
         self.tray, self.quitting, self.awake, self.dark, self.ticks = None, False, False, None, 0
+        self.basket, self.header_changed = None, False
         self.load_settings()
         self.downloads = manager.Manager(os.path.join(self.data, "list.json"), self.start_download,
                                          core.cancelled.add)
@@ -816,6 +921,8 @@ class MainWindow(QMainWindow):
         self.build_menus()
         self.apply_view()
         self.paint()
+        if self.settings["mini"]:
+            self.show_basket(True)
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(max(860, min(1180, screen.width() - 20)), min(620, screen.height() - 40))
         self.refresh()
@@ -915,7 +1022,9 @@ class MainWindow(QMainWindow):
                     "connections": 8, "limit_active_only": False, "language": languages.system(), "hidden": [], "seed": 0,
                     "quality": "1080", "show_progress": True, "show_complete": True, "ask_before": True, "queues": [],
                     "subtitles": "", "proxy": "", "type_folders": True, "auto_engine": True,
-                    "clipboard": False, "in_order": False, "thumbnails": False, "watch": "", "sites": "", "feeds": ""}
+                    "clipboard": False, "in_order": False, "thumbnails": False, "watch": "", "sites": "", "feeds": "",
+                    "toolbar": [], "big_icons": True, "header": "", "mini": False, "mini_at": [], "look": 0,
+                    "sound_done": False, "sound_failed": False, "category_folders": {}, "limit_saved": 100}
         try:
             with open(self.settings_file, encoding="utf-8") as f:
                 settings.update(json.load(f))
@@ -923,6 +1032,10 @@ class MainWindow(QMainWindow):
             pass
         if settings["theme"] not in THEMES:  # before 2.2 there was only a dark mode tick
             settings["theme"] = "Dark" if settings["dark"] else "Same as Windows"
+        if settings["look"] < 2:  # the classic look is light; dark stays one click away
+            settings["look"] = 2
+            if settings["theme"] == "Same as Windows":
+                settings["theme"] = "Light"
         old = settings.pop("schedule", {})  # versions before 2.1 had one queue
         if not settings["queues"]:
             settings["queues"] = [{"name": manager.MAIN, "parallel": settings["parallel"], "schedule": old}]
@@ -1001,6 +1114,15 @@ class MainWindow(QMainWindow):
         a = self.action
         self.acts = {
             "add": a("Add URL", self.add_url, "add", ["Ctrl+N", "Ctrl+V"]),
+            "open_with": a("Open with...", self.open_with),
+            "move": a("Move or rename", self.move_file),
+            "again": a("Download again", self.download_again),
+            "find": a("Find", lambda: self.search.setFocus(), keys=["Ctrl+F"]),
+            "limit_on": a("Turn on", lambda: self.limiter(True)),
+            "limit_off": a("Turn off", lambda: self.limiter(False)),
+            "limit_set": a("Settings", lambda: OptionsDialog(self, "Connection").show()),
+            "columns": a("Columns...", lambda: ColumnsDialog(self).show()),
+            "buttons": a("Customize toolbar...", lambda: ToolbarDialog(self).show()),
             "add_torrent": a("Add torrent", self.add_torrent, "torrent"),
             "many": a("Add many links", lambda: ManyDialog(self).show(), keys=["Ctrl+M"]),
             "export": a("Export list and settings", self.export_list),
@@ -1032,41 +1154,56 @@ class MainWindow(QMainWindow):
             "quit": a("Quit", self.quit_app, keys=["Ctrl+Q"]),
         }
 
+    def build_toolbar(self):
+        """The buttons the person chose, in their order."""
+        chosen = [n for n in (self.settings["toolbar"] or TOOLBAR) if n in self.acts]
+        big = self.settings["big_icons"]
+        self.toolbar.clear()
+        self.toolbar.setIconSize(QSize(40, 40) if big else QSize(22, 22))
+        for name in chosen:
+            self.toolbar.addAction(self.acts[name])
+            button = self.toolbar.widgetForAction(self.acts[name])
+            button.setFocusPolicy(Qt.TabFocus)
+            button.setAccessibleName(self.acts[name].text())
+            if name in ("clean", "options", "stop_queue"):
+                self.toolbar.addSeparator()
+
     def build_body(self):
         bar = QToolBar(tr("Toolbar"))
         bar.setMovable(False)
-        bar.setIconSize(QSize(30, 30))
         bar.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        for name in ("add", "add_torrent", "resume", "stop", "stop_all", "delete", "clean", None, "options", "scheduler",
-                     "start_queue", "stop_queue", "vault"):
-            if name is None:
-                bar.addSeparator()
-                continue
-            bar.addAction(self.acts[name])
-            bar.widgetForAction(self.acts[name]).setFocusPolicy(Qt.TabFocus)
-            bar.widgetForAction(self.acts[name]).setAccessibleName(self.acts[name].text())
-        gap = QWidget()
-        gap.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        bar.addWidget(gap)
+        self.addToolBar(bar)
+        self.toolbar = bar
+        self.build_toolbar()
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Search"))
         self.search.setAccessibleName(tr("Search"))
         self.search.setClearButtonEnabled(True)
-        self.search.setMaximumWidth(200)
+        self.search.setMaximumWidth(220)
         self.search.textChanged.connect(lambda _="": self.refresh())
-        bar.addWidget(self.search)
-        self.addToolBar(bar)
-        self.toolbar = bar
-        find = QAction(self)
-        find.setShortcut(QKeySequence("Ctrl+F"))
-        find.triggered.connect(lambda _=False: self.search.setFocus())
-        self.addAction(find)
 
         self.side = QTreeWidget()
         self.side.setHeaderHidden(True)
         self.side.setIndentation(16)
         self.side.setAccessibleName(tr("Categories"))
         self.side.setIconSize(QSize(18, 18))
+        self.panel = QWidget()
+        inside = QVBoxLayout(self.panel)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.setSpacing(0)
+        head = QHBoxLayout()
+        caption = QLabel(tr("Categories"))
+        caption.setObjectName("panelTitle")
+        close = QToolButton()
+        close.setText("\u00d7")
+        close.setAutoRaise(True)
+        close.setAccessibleName(tr("Close"))
+        close.clicked.connect(lambda _=False: self.shown["Categories"].setChecked(False))
+        head.addWidget(caption)
+        head.addStretch()
+        head.addWidget(close)
+        inside.addLayout(head)
+        inside.addWidget(self.side)
         self.show_side()
         self.side.currentItemChanged.connect(lambda *a: self.refresh())
 
@@ -1074,7 +1211,7 @@ class MainWindow(QMainWindow):
         self.table.setAccessibleName(tr("Downloads"))
         self.table.setHeaderLabels([tr(title) for _, title, _ in COLUMNS])
         self.table.setRootIsDecorated(False)
-        self.table.setAlternatingRowColors(True)
+        self.table.setAlternatingRowColors(False)
         self.table.setUniformRowHeights(True)
         self.table.setSelectionMode(QTreeWidget.ExtendedSelection)
         self.table.setSortingEnabled(True)
@@ -1082,10 +1219,14 @@ class MainWindow(QMainWindow):
         self.table.setIconSize(QSize(18, 18))
         for n, (_, _, width) in enumerate(COLUMNS):
             self.table.setColumnWidth(n, width)
-        self.table.header().setStretchLastSection(False)
-        self.table.header().setSectionResizeMode(0, QHeaderView.Stretch)  # the name takes the room left
-        self.table.header().setMinimumSectionSize(30)
-        self.table.setItemDelegateForColumn(3, StatusBar(self.table))
+        header = self.table.header()
+        header.setStretchLastSection(True)
+        header.setMinimumSectionSize(30)
+        header.setSectionsMovable(True)
+        if self.settings["header"]:  # widths and order as the person left them
+            header.restoreState(QByteArray.fromBase64(self.settings["header"].encode()))
+        header.sectionMoved.connect(lambda *a: self.keep_header())
+        header.sectionResized.connect(lambda *a: self.keep_header())
         self.table.itemSelectionChanged.connect(self.enable_actions)
         self.table.itemActivated.connect(lambda *a: self.activate())
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -1097,8 +1238,17 @@ class MainWindow(QMainWindow):
         self.table.addAction(remove)
 
         self.split = QSplitter()
-        self.split.addWidget(self.side)
-        self.split.addWidget(self.table)
+        self.split.addWidget(self.panel)
+        right = QWidget()
+        column = QVBoxLayout(right)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(2)
+        find = QHBoxLayout()
+        find.addStretch()
+        find.addWidget(self.search)
+        column.addLayout(find)
+        column.addWidget(self.table)
+        self.split.addWidget(right)
         self.split.setStretchFactor(1, 1)
         self.split.setSizes([190, 800])
         self.setCentralWidget(self.split)
@@ -1114,27 +1264,46 @@ class MainWindow(QMainWindow):
             return ("&" if english else "") + tr(text)  # Alt+letter opens the menu
 
         bar, a = self.menuBar(), self.acts
+        limiter = QMenu(tr("Speed limiter"), self)
+        for name in ("limit_on", "limit_off", "limit_set"):
+            limiter.addAction(a[name])
         for name, entries in [
-            ("Tasks", ["add", "add_torrent", "many", "folder", None, "export", "import", None, "quit"]),
-            ("File", ["open", "progress", "resume", "stop", "delete", "extract", "new_link", "lock", None, "properties"]),
-            ("Downloads", ["stop_all", "start_queue", "stop_queue", "new_queue", "delete_queue", "clean", None,
-                           "vault", "scheduler", "options"]),
+            ("Tasks", ["add", "many", "add_torrent", None, "export", "import", None, "quit"]),
+            ("File", ["open", "open_with", "folder", "progress", None, "move", "again", "resume", "stop", "new_link",
+                      "extract", "lock", "delete", None, "properties"]),
+            ("Downloads", ["stop_all", "clean", None, "find", None, "scheduler", "start_queue", "stop_queue",
+                           "new_queue", "delete_queue", None, limiter, "vault", "options"]),
         ]:
             menu = bar.addMenu(title(name))
             for entry in entries:
-                menu.addSeparator() if entry is None else menu.addAction(a[entry])
+                if entry is None:
+                    menu.addSeparator()
+                elif isinstance(entry, str):
+                    menu.addAction(a[entry])
+                else:
+                    menu.addMenu(entry)
         view = bar.addMenu(title("View"))
         self.shown = {}
         columns = None
         for name, text in [("Toolbar", "Toolbar"), ("Categories", "Categories"), ("Status bar", "Status bar"),
-                           *[(key, heading) for key, heading, _ in COLUMNS[1:]]]:
+                           ("Large icons", "Large icons"), *[(key, heading) for key, heading, _ in COLUMNS[1:]]]:
             if name == COLUMNS[1][0]:
                 columns = view.addMenu(tr("Columns"))
             box = QAction(tr(text), self, checkable=True)
-            box.setChecked(name not in self.settings["hidden"])
+            box.setChecked(self.settings["big_icons"] if name == "Large icons" else name not in self.settings["hidden"])
             box.toggled.connect(lambda _=False: self.toggle_view())
             (columns or view).addAction(box)
             self.shown[name] = box
+        arrange = view.addMenu(tr("Arrange files"))
+        for n, (_, heading, _) in enumerate(COLUMNS):
+            arrange.addAction(tr(heading), lambda _=False, n=n: self.table.sortByColumn(n, Qt.AscendingOrder))
+        arrange.addAction(tr("Order added"), lambda: (self.table.sortByColumn(-1, Qt.AscendingOrder), self.refresh()))
+        view.addAction(self.acts["columns"])
+        view.addAction(self.acts["buttons"])
+        self.basket_box = QAction(tr("Drop window"), self, checkable=True)
+        self.basket_box.setChecked(self.settings["mini"])
+        self.basket_box.toggled.connect(self.show_basket)
+        view.addAction(self.basket_box)
         for label, choices, key, slot in [
             ("Theme", [(tr(t), t) for t in THEMES], "theme", self.set_theme),
             ("Language", [(n, c) for c, n in languages.NAMES.items()], "language", self.set_language),
@@ -1171,7 +1340,7 @@ class MainWindow(QMainWindow):
                 self.side.setCurrentItem(row)
             return row
         kinds = node(self.side, "All downloads", tr("All downloads"), "folder")
-        for name in manager.FILTERS[1:-2]:
+        for name in SIDE_ORDER:
             node(kinds, name, tr(name), SIDE_ICONS.get(name, "folder"))
         for name in manager.FILTERS[-2:]:  # unfinished, finished
             node(self.side, name, tr(name), SIDE_ICONS.get(name, "folder"))
@@ -1188,17 +1357,110 @@ class MainWindow(QMainWindow):
     # ---- view
 
     def toggle_view(self):
-        self.settings["hidden"] = [name for name, box in self.shown.items() if not box.isChecked()]
+        self.settings["big_icons"] = self.shown["Large icons"].isChecked()
+        self.settings["hidden"] = [name for name, box in self.shown.items()
+                                   if name != "Large icons" and not box.isChecked()]
         self.save_settings()
+        self.build_toolbar()
         self.apply_view()
 
     def apply_view(self):
         hidden_parts = self.settings["hidden"]
         self.toolbar.setVisible("Toolbar" not in hidden_parts)
-        self.side.setVisible("Categories" not in hidden_parts)
+        self.panel.setVisible("Categories" not in hidden_parts)
         self.statusBar().setVisible("Status bar" not in hidden_parts)
         for n, (key, _, _) in enumerate(COLUMNS):
             self.table.setColumnHidden(n, key in hidden_parts)
+
+    def keep_header(self):
+        self.settings["header"] = bytes(self.table.header().saveState().toBase64()).decode()
+        self.header_changed = True  # written to disk by the timer, not at every pixel
+
+    def set_columns(self, order):
+        """order: (key, shown) as they should stand from left to right."""
+        header, keys = self.table.header(), [key for key, _, _ in COLUMNS]
+        for place, (key, shown) in enumerate(order):
+            header.moveSection(header.visualIndex(keys.index(key)), place)
+            if key in self.shown:
+                self.shown[key].setChecked(shown or key == "name")
+        self.keep_header()
+        self.save_settings()
+
+    def set_toolbar(self, order):
+        self.settings["toolbar"] = [key for key, shown in order if shown] or TOOLBAR
+        self.save_settings()
+        self.build_toolbar()
+
+    def show_basket(self, on):
+        self.settings["mini"] = on
+        self.basket_box.setChecked(on)
+        if on and self.basket is None:
+            self.basket = look.DropBasket(self)
+            area = QApplication.primaryScreen().availableGeometry()
+            at = self.settings["mini_at"] or [area.right() - 90, area.bottom() - 100]
+            self.basket.move(*at)
+        if self.basket:
+            self.basket.setVisible(on)
+        self.save_settings()
+
+    def bring_up(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def limiter(self, on):
+        s = self.settings
+        if on:
+            s["limit"] = int(s["limit"]) or s["limit_saved"]
+        elif int(s["limit"]):
+            s["limit_saved"], s["limit"] = int(s["limit"]), 0
+        self.apply_settings()
+        self.save_settings()
+
+    def open_with(self):
+        for key in self.selected()[:1]:
+            path = self.path_of(key)
+            if path and sys.platform == "win32":
+                subprocess.Popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", os.path.normpath(path)])
+            elif path:
+                open_path(path)
+
+    def move_file(self, target=""):
+        """Puts a finished file somewhere else; it still counts as downloaded."""
+        for key in self.selected()[:1]:
+            item, path = self.downloads.get(key), self.path_of(key)
+            if not path or item["run"] or not os.path.isfile(path):
+                return False
+            target = target or QFileDialog.getSaveFileName(self, tr("Move or rename"), path)[0]
+            if not target or os.path.abspath(target) == os.path.abspath(path):
+                return False
+            try:
+                if os.path.exists(target):
+                    raise OSError(tr("A file with this name is already there"))
+                shutil.move(path, target)
+            except OSError as e:
+                QMessageBox.warning(self, "SI Downloader", str(e))
+                return False
+            item.update(path=target, name=os.path.basename(target))
+            self.core.moved(path, target)
+            self.downloads.save()
+            self.refresh()
+            return True
+        return False
+
+    def download_again(self):
+        """Only for a file that is gone: what is on the computer is never fetched twice."""
+        for key in self.selected():
+            item = self.downloads.get(key)
+            if item["run"]:
+                continue
+            if self.path_of(key):
+                CompleteDialog(self, {**item, "status": "Duplicate", "existing": self.path_of(key)}).show()
+                continue
+            item.update(status="Stopped", path="", progress="", note="")
+            item.pop("existing", None)
+            self.downloads.start(key)
+        self.refresh()
 
     def set_theme(self, name):
         self.settings["theme"] = name
@@ -1238,7 +1500,8 @@ class MainWindow(QMainWindow):
 
     def enable_actions(self):
         chosen = bool(self.table.selectedItems())
-        for name in ("resume", "stop", "delete", "open", "progress", "properties", "lock", "extract"):
+        for name in ("resume", "stop", "delete", "open", "progress", "properties", "lock", "extract", "open_with",
+                     "move", "again"):
             self.acts[name].setEnabled(chosen)
 
     def refresh(self):
@@ -1260,17 +1523,17 @@ class MainWindow(QMainWindow):
                 row.setData(0, KEY, item["id"])
                 self.table.addTopLevelItem(row)
                 kind = {"Video": "video", "Music": "music", "Programs": "program", "Compressed": "zip",
-                        "Documents": "document"}.get(manager.category(item), "folder")
+                        "Documents": "document"}.get(manager.category(item), "other")
                 row.setIcon(0, icons.icon("torrent" if item["kind"] == "torrent" else kind))
             mark = "" if not item["queued"] else "●" if len(order) == 1 or manager.queue_of(item) not in order \
                 else str(order.index(manager.queue_of(item)) + 1)
-            found = re.match(r"\s*(\d+)%", item["progress"] or "")
-            percent = int(found.group(1)) if found and item["status"] == "Downloading" else None
+            found = re.match(r"\s*(\d+(?:\.\d+)?)%", item["progress"] or "")
+            percent = int(float(found.group(1))) if found and item["status"] == "Downloading" else None
             state = status_text(item)
             if percent is not None:
                 state = re.sub(r"\s+[\d.]+ MB/s$", "", state)
             values = (item["name"] or hidden(item["url"]), mark, size_text(item["size"]), state,
-                      item["eta"], item["rate"], item["added"])
+                      item["eta"], item["rate"], item.get("last") or item["added"], item.get("description", ""))
             for column, value in enumerate(values):
                 if row.text(column) != value:
                     row.setText(column, value)
@@ -1297,6 +1560,8 @@ class MainWindow(QMainWindow):
         total = f"\u2193 {speed:.1f} MB/s  ({len(active)})" if active else ""
         if self.total.text() != total:
             self.total.setText(total)
+        if self.basket:
+            self.basket.show_speed(f"{speed:.1f} MB/s" if active else "")
         text = tr("{n} downloads").format(n=len(shown)) + running
         if self.status.text() != text:
             self.status.setText(text)
@@ -1533,12 +1798,13 @@ class MainWindow(QMainWindow):
         if not row.isSelected():
             self.table.setCurrentItem(row)
         menu, a = QMenu(self), self.acts
-        for name in ("open", "folder", "progress", None, "resume", "stop", None):
+        for name in ("open", "open_with", "folder", "progress", None, "move", "again", "resume", "stop", "new_link",
+                     None):
             menu.addSeparator() if name is None else menu.addAction(a[name])
         into = menu.addMenu(tr("Add to queue"))
         for q in self.settings["queues"]:
             into.addAction(tr(q["name"]), lambda _=False, name=q["name"]: self.queue_selected(True, name))
-        for name in ("dequeue", "up", "down", None, "copy", "new_link", "extract", "lock", "delete", None, "properties"):
+        for name in ("dequeue", "up", "down", None, "copy", "extract", "lock", "delete", None, "properties"):
             menu.addSeparator() if name is None else menu.addAction(a[name])
         menu.popup(self.table.viewport().mapToGlobal(point))
 
@@ -1600,6 +1866,9 @@ class MainWindow(QMainWindow):
         """A message for each download that has just finished, unless it ran from a queue."""
         for item in self.downloads.items:
             status, queued = self.before.get(item["id"], ("Waiting", item["queued"]))
+            if item["status"] != status and self.settings.get("sound_" + {"Done": "done", "Failed": "failed"}.get(
+                    item["status"], "none")):
+                QApplication.beep()
             if item["status"] == "Done" and status != "Done" and not queued and not item.get("silent") \
                     and not item.get("quit") and self.settings["show_complete"]:
                 CompleteDialog(self, item).show()
@@ -1824,6 +2093,9 @@ class MainWindow(QMainWindow):
                 extras.count(os.path.join(self.data, "stats.json"), manager.category(item), item["size"])
 
     def poll(self):
+        if self.header_changed:
+            self.header_changed = False
+            self.save_settings()
         core, downloads, settings = self.core, self.downloads, self.settings
         while not core.jobs.empty():
             self.handle(core.jobs.get())
@@ -1895,6 +2167,7 @@ class MainWindow(QMainWindow):
 def application():
     app = QApplication.instance() or QApplication(["SIDownloader"])
     app.setStyle("Fusion")
+    app.setStyleSheet(look.STYLE)
     app.setApplicationName("SI Downloader")
     app.setQuitOnLastWindowClosed(False)  # it lives on in the notification area
     return app

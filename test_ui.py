@@ -344,6 +344,60 @@ queued = asked.go(True)
 assert queued["folder"] == os.path.join(box, "mine") and queued["quality"] == "720"
 assert not main.settings["ask_before"]
 main.downloads.remove(queued["id"])
+# the classic window: menus, columns and buttons the person arranges, the small drop window
+assert main.settings["theme"] in ui.THEMES and main.table.header().count() == len(ui.COLUMNS)
+for name in ("limit_on", "limit_off"):
+    main.acts[name].trigger()
+    assert (core.speed[0] > 0) == (name == "limit_on")
+columns = ui.ColumnsDialog(main)
+columns.rows.list.setCurrentRow(1)
+columns.rows.move_row(1)
+columns.rows.list.item(0).setCheckState(Qt.Unchecked)  # the name column cannot go
+main.set_columns(columns.rows.result())
+assert main.table.header().visualIndex(1) == 2 and not main.table.isColumnHidden(0) and main.settings["header"]
+columns.reject()
+buttons = ui.ToolbarDialog(main)
+buttons.rows.list.item(0).setCheckState(Qt.Unchecked)
+main.set_toolbar(buttons.rows.result())
+assert main.toolbar.widgetForAction(main.acts["add"]) is None and main.toolbar.widgetForAction(main.acts["stop"])
+buttons.reject()
+main.set_toolbar([(n, True) for n in ui.TOOLBAR])
+main.show_basket(True)
+shot(main.basket, "basket")
+main.show_basket(False)
+assert not main.basket.isVisible() and not main.settings["mini"]
+kept = os.path.join(box, "movable.txt")
+open(kept, "w").write("x")
+moving = main.downloads.add("http://127.0.0.1:9/movable.txt", "file", True)
+moving.update(status="Done", path=kept, name="movable.txt")
+main.refresh()
+main.table.clearSelection()
+for n in range(main.table.topLevelItemCount()):
+    if main.table.topLevelItem(n).data(0, ui.KEY) == moving["id"]:
+        main.table.setCurrentItem(main.table.topLevelItem(n))
+assert main.move_file(os.path.join(box, "moved.txt")) and moving["name"] == "moved.txt"
+assert os.path.exists(os.path.join(box, "moved.txt"))
+described = ui.PropertiesDialog(main, moving)
+described.description.setText("my note")
+described.apply()
+assert moving["description"] == "my note"
+main.downloads.remove(moving["id"])
+waiting = [main.downloads.add(f"http://127.0.0.1:9/q{n}.zip", "file", True) for n in range(2)]
+order = ui.SchedulerDialog(main, manager.MAIN)
+ids = [order.files.item(n).data(ui.KEY) for n in range(order.files.count())]
+order.files.setCurrentRow(ids.index(waiting[1]["id"]))
+order.move_file(-1)
+now = [order.files.item(n).data(ui.KEY) for n in range(order.files.count())]
+assert now.index(waiting[1]["id"]) == ids.index(waiting[1]["id"]) - 1
+order.reject()
+for item in waiting:
+    main.downloads.remove(item["id"])
+options = ui.OptionsDialog(main, "Connection")
+options.show()
+shot(options, "options-connection")
+options.reject()
+main.show()
+shot(main, "ui-classic")
 # right-to-left
 main.settings["language"] = "ar"
 main.save_settings()
