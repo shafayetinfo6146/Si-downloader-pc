@@ -312,7 +312,7 @@ class Window(QDialog):
         share = 100 if item["status"] == "Done" else float(found.group(1)) if found else 0
         self.bar.setValue(int(share))
         name = item["name"] or hidden(item["url"])
-        if running or share:
+        if share:  # "0%" says nothing while the size is still unknown
             self.setWindowTitle(f"{int(share)}% {name[:60]} - SI Downloader")
         self.name.setText(name)
         if self.address.text() != hidden(item["url"]):
